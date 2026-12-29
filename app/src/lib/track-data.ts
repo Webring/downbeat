@@ -239,7 +239,7 @@ export function parseLibrary(text: string): Library {
   if (new Set(tracks.map((t) => t.id)).size !== tracks.length) throw new Error("В JSON повторяются ID треков.")
   const tags: Record<string, string[]> = Object.create(null)
   for (const [id, list] of Object.entries(d.tags)) {
-    if (!/^\d+$/.test(id) || !Array.isArray(list) || !list.every((tag) => typeof tag === "string")) throw new Error("Некорректный список тегов в JSON.")
+    if (!/^(?:\d+|spotify:[A-Za-z0-9]{22})$/.test(id) || !Array.isArray(list) || !list.every((tag) => typeof tag === "string")) throw new Error("Некорректный список тегов в JSON.")
     tags[id] = normalizeTags(list)
   }
   return { version: 1, tracks, tags }

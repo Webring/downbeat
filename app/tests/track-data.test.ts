@@ -28,7 +28,7 @@ test("прямые ссылки запрещают схемы и встроен�
 })
 
 test("компактный JSON сохраняет треки и теги, исключая секреты", () => {
-  const library = parseLibrary(JSON.stringify({ version: 1, tracks: [yandex, spotify, { ...audio, token: "do-not-export", auth: { type: "bearer", token: "do-not-export" } }], tags: { "456": ["Техника"] }, credentials: { password: "do-not-export" } }))
+  const library = parseLibrary(JSON.stringify({ version: 1, tracks: [yandex, spotify, { ...audio, token: "do-not-export", auth: { type: "bearer", token: "do-not-export" } }], tags: { "456": ["Техника"], "spotify:15JINEqzVMv3SvJTAXAKED": ["Хастл"] }, credentials: { password: "do-not-export" } }))
   const exported = serializeLibrary(library)
   assert.equal(exported, JSON.stringify(JSON.parse(exported)))
   assert.ok(!exported.includes("do-not-export"))

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react"
-import db from "@/data/tracks.json"
+import ymDb from "@/data/tracks.json"
+import spotifyDb from "@/data/spotify-tracks.json"
 import { normalizeTags, parseLibrary, serializeLibrary, validateCustomTrack, type Library, type Track } from "./track-data"
 import { setAudioCredentials } from "./audio-source"
 
@@ -22,7 +23,10 @@ let library: Library = (() => {
 })()
 
 function snapshot() {
-  const byId = new Map((db as Track[]).map((t) => [t.id, t]))
+  const byId = new Map<string, Track>([
+    ...(ymDb as Track[]).map((t): [string, Track] => [t.id, t]),
+    ...(spotifyDb as Track[]).map((t): [string, Track] => [t.id, t]),
+  ])
   for (const t of library.tracks) byId.set(t.id, t)
   for (const [id, tags] of Object.entries(library.tags)) {
     const t = byId.get(id)

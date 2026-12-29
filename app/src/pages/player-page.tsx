@@ -6,7 +6,7 @@ import { YmWidgetSlot } from "@/components/ym-widget-frame"
 import { YmNotice } from "@/components/ym-notice"
 import { SpotifyWidgetSlot } from "@/components/spotify-widget-frame"
 import { SpotifyNotice } from "@/components/spotify-notice"
-import { StreamingStatusBar } from "@/components/streaming-status-bar"
+import { StreamingServicesDialog, StreamingWelcomeBanner } from "@/components/streaming-status-bar"
 import {
   BpmIntervalsSection, BtaOptionRow, NowPlayingCard, OptionRow, PlayerLayout, QueuePanel,
   SectionTitle, SourceBadge, TagFilterSection,
@@ -37,6 +37,7 @@ export function PlayerPage() {
   const p = usePlayer()
   const { tracks, byId, status } = useTracks()
   const [built, setBuilt] = useState(lastBuilt)
+  const [servicesOpen, setServicesOpen] = useState(false)
   const [q, setQ] = useState("")
   const marks = useMarks()
   const listRef = useRef<HTMLDivElement>(null)
@@ -213,7 +214,16 @@ export function PlayerPage() {
       <div className="min-h-0 flex-1 [scrollbar-width:thin] desk:-mr-4 desk:overflow-y-auto desk:pr-4">
         <div className="flex flex-col gap-8 border-t pt-6">
           <section>
-            <SectionTitle>Сервис</SectionTitle>
+            <div className="mb-4 flex items-baseline justify-between gap-3">
+              <h2 className="text-[11px] font-medium tracking-[0.18em] text-muted-foreground uppercase">Сервис</h2>
+              <button
+                type="button"
+                onClick={() => setServicesOpen(true)}
+                className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+              >
+                Проверить доступность
+              </button>
+            </div>
             <select aria-label="Источник подборки" className={selectClass} value={s.trackSource} onChange={(e) => setSettings({ trackSource: e.target.value as TrackSource })}>
               <option value="all">Все сервисы</option>
               <option value="yandex">Яндекс Музыка</option>
@@ -291,5 +301,14 @@ export function PlayerPage() {
     </QueuePanel>
   )
 
-  return <PlayerLayout statusBar={<StreamingStatusBar />} sidebar={sidebar} content={content} />
+  return (
+    <>
+      <PlayerLayout
+        statusBar={<StreamingWelcomeBanner onOpenDialog={() => setServicesOpen(true)} />}
+        sidebar={sidebar}
+        content={content}
+      />
+      <StreamingServicesDialog open={servicesOpen} onClose={() => setServicesOpen(false)} />
+    </>
+  )
 }
