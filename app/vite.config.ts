@@ -40,6 +40,27 @@ function spaRoutesPlugin(): Plugin {
   }
 }
 
+// В dev-режиме отдаём локально собранные бинарники агента из ../local-agent/dist по /downloads/*
+function localDownloadsDevPlugin(): Plugin {
+  const distDir = path.resolve(import.meta.dirname, "..", "local-agent", "dist")
+  return {
+    name: "local-downloads-dev",
+    configureServer(server) {
+      server.middlewares.use("/downloads", (req, res, next) => {
+        const name = path.basename((req.url || "").split("?")[0])
+        if (!/^hustle-local-agent-[a-z0-9-]+(?:\.exe)?$/.test(name)) return next()
+        const filePath = path.join(distDir, name)
+        if (!fs.existsSync(filePath)) return next()
+        const stat = fs.statSync(filePath)
+        res.setHeader("Content-Type", "application/octet-stream")
+        res.setHeader("Content-Disposition", `attachment; filename="${name}"`)
+        res.setHeader("Content-Length", String(stat.size))
+        fs.createReadStream(filePath).pipe(res)
+      })
+    },
+  }
+}
+
 export default defineConfig(({ mode }) => {
   const single = mode === "single"
   const env = loadEnv(mode, import.meta.dirname, "DEV_")
@@ -57,7 +78,7 @@ export default defineConfig(({ mode }) => {
     plugins: [
       react(),
       tailwindcss(),
-      ...(single ? [viteSingleFile({ removeViteModuleLoader: true })] : [spaRoutesPlugin()]),
+      ...(single ? [viteSingleFile({ removeViteModuleLoader: true })] : [spaRoutesPlugin(), localDownloadsDevPlugin()]),
     ],
     resolve: {
       alias: { "@": path.resolve(import.meta.dirname, "./src") },

@@ -272,7 +272,7 @@ function LocalAgentDialog({ open, onClose, onLibraryChanged }: {
                   .map((item) => (
                     <a
                       key={item.id}
-                      href={`${RELEASES_URL}/download/${item.asset}`}
+                      href={import.meta.env.DEV ? `/downloads/${item.asset}` : `${RELEASES_URL}/download/${item.asset}`}
                       target="_blank"
                       rel="noreferrer"
                       className={cn(
