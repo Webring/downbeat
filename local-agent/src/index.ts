@@ -52,16 +52,24 @@ const scanner = new LibraryScanner(store)
 console.log("Сканирование локальной музыки...")
 const tracks = await scanner.scan()
 
-const server = startAgentServer({
-  host: args.host,
-  port: args.port,
-  token: args.token,
-  scanner,
-})
+let server
+try {
+  server = startAgentServer({
+    host: args.host,
+    port: args.port,
+    token: args.token,
+    scanner,
+  })
+} catch (err) {
+  console.error(`Не удалось запустить сервер на ${args.host}:${args.port}. Возможно, приложение уже запущено или порт занят.`)
+  if (err instanceof Error) console.error(err.message)
+  process.exit(1)
+}
 
 console.log("")
-console.log(`Hustle Local Agent запущен: http://${args.host}:${server.port}`)
-console.log(`Папки (${scanner.folders.length}): ${scanner.folders.length ? scanner.folders.join(", ") : "не выбраны — добавьте в веб-интерфейсе или через --dir"}`)
+console.log(`Hustle Local Agent работает: http://${args.host}:${server.port}`)
+console.log(`Папки (${scanner.folders.length}): ${scanner.folders.length ? scanner.folders.join(", ") : "не выбраны — добавьте в настройках плеера"}`)
 console.log(`Найдено треков: ${tracks.length}`)
 if (args.token) console.log("Авторизация по токену: включена")
-console.log("Откройте раздел «Локальный плеер» в Hustle Player.")
+console.log("Не закрывайте это окно, пока пользуетесь локальным плеером.")
+console.log("Откройте в браузере: https://webring.github.io/hustle-music/local")

@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react"
-import { FolderPlus, Pencil, RefreshCw, SlidersHorizontal, ThumbsDown, ThumbsUp, Trash2, Volume2 } from "lucide-react"
+import { Download, FolderPlus, Pencil, RefreshCw, SlidersHorizontal, ThumbsDown, ThumbsUp, Trash2, Volume2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Slider } from "@/components/ui/slider"
 import { Input } from "@/components/ui/input"
@@ -20,6 +20,23 @@ import { normalizeTags } from "@/lib/track-data"
 import { toggleMark, useMarks, type Mark } from "@/lib/marks"
 
 const DEFAULT_AGENT_URL = "http://127.0.0.1:4123"
+const RELEASES_URL = "https://github.com/Webring/hustle-music/releases/latest"
+
+type DesktopOs = "mac" | "win" | "linux"
+
+function detectOs(): DesktopOs {
+  const ua = typeof navigator !== "undefined" ? navigator.userAgent : ""
+  if (/windows/i.test(ua)) return "win"
+  if (/macintosh|mac os/i.test(ua)) return "mac"
+  return "linux"
+}
+
+const DOWNLOADS: Array<{ id: string; os: DesktopOs; label: string; asset: string }> = [
+  { id: "mac-arm64", os: "mac", label: "macOS (Apple Silicon)", asset: "hustle-local-agent-macos-arm64" },
+  { id: "mac-x64", os: "mac", label: "macOS (Intel)", asset: "hustle-local-agent-macos-x64" },
+  { id: "win-x64", os: "win", label: "Windows (.exe)", asset: "hustle-local-agent-windows-x64.exe" },
+  { id: "linux-x64", os: "linux", label: "Linux", asset: "hustle-local-agent-linux-x64" },
+]
 
 function LocalMarkButtons({ trackId, mark }: { trackId: string; mark?: Mark }) {
   const mid = localMarkId(trackId)
@@ -246,14 +263,36 @@ function LocalAgentDialog({ open, onClose, onLibraryChanged }: {
               {folderError && <p role="alert" className="text-xs text-destructive">{folderError}</p>}
             </div>
           ) : (
-            <div className="rounded-xl border bg-muted/40 p-3.5 text-xs leading-relaxed text-muted-foreground">
-              <div className="font-medium text-foreground">Запуск агента на Mac или Windows</div>
-              <pre className="mt-2 overflow-x-auto rounded-lg bg-background p-2.5 font-mono text-[11px] text-foreground">
-{`cd local-agent
-bun install
-bun run start --dir ~/Music`}
-              </pre>
-              <p className="mt-2">После запуска агент откроется на стандартном порте <code className="rounded bg-background px-1 py-0.5">127.0.0.1:4123</code>.</p>
+            <div className="space-y-3 rounded-xl border bg-muted/40 p-4 text-xs leading-relaxed text-muted-foreground">
+              <div className="text-sm font-medium text-foreground">Скачайте и запустите приложение</div>
+              <p>Установка дополнительных программ не нужна — это один готовый файл. После запуска оно само откроет папку «Музыка» на вашем компьютере.</p>
+              <div className="flex flex-wrap gap-2 pt-0.5">
+                {[...DOWNLOADS]
+                  .sort((a, b) => Number(b.os === detectOs()) - Number(a.os === detectOs()))
+                  .map((item) => (
+                    <a
+                      key={item.id}
+                      href={`${RELEASES_URL}/download/${item.asset}`}
+                      target="_blank"
+                      rel="noreferrer"
+                      className={cn(
+                        "inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition-colors",
+                        item.os === detectOs()
+                          ? "border-foreground bg-foreground text-background hover:opacity-90"
+                          : "bg-background text-foreground hover:bg-muted",
+                      )}
+                    >
+                      <Download className="size-3.5" />
+                      {item.label}
+                    </a>
+                  ))}
+              </div>
+              <p className="text-[11px]">
+                Все версии и инструкции по первому запуску на macOS/Windows — на{" "}
+                <a href={RELEASES_URL} target="_blank" rel="noreferrer" className="underline underline-offset-4 hover:text-foreground">
+                  странице релизов GitHub
+                </a>.
+              </p>
             </div>
           )}
         </DialogBody>
