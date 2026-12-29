@@ -6,6 +6,7 @@ import { TrainerPage } from "@/pages/trainer-page"
 import { RepeaterPage } from "@/pages/repeater-page"
 import { setPage, usePage, type PageId } from "@/lib/nav"
 import { YmWidgetDock } from "@/components/ym-widget-frame"
+import { SpotifyWidgetDock } from "@/components/spotify-widget-frame"
 import { YmHelpDialog } from "@/components/ym-help-dialog"
 import { initSignal } from "@/lib/signal"
 import { useSettings } from "@/lib/settings"
@@ -81,14 +82,15 @@ export default function App() {
             cornerButton && "pb-20",
           )}
         >
-          Hustle YMPlayer — независимый проект и не имеет никакого отношения к ООО «Яндекс». Мы только используем
-          встраиваемый плеер Яндекс Музыки: музыка воспроизводится в нём, права на неё принадлежат правообладателям.
-          «Яндекс Музыка» — товарный знак ООО «Яндекс».
+          Hustle YMPlayer — независимый проект и не имеет никакого отношения к ООО «Яндекс» и Spotify. Мы только
+          используем официальные встраиваемые плееры Яндекс Музыки и Spotify для треков из их каталогов. Права на музыку
+          принадлежат правообладателям.
         </div>
       </footer>
 
-      {/* Виджет Яндекс Музыки — один на всё приложение, через него идёт звук */}
+      {/* Виджеты Яндекс Музыки и Spotify — по одному на всё приложение, через них идёт звук */}
       <YmWidgetDock />
+      <SpotifyWidgetDock />
 
       {/* Инструкция «как слушать целиком»: сама открывается при первом заходе */}
       {!localAudio && location.protocol !== "file:" && <YmHelpDialog />}

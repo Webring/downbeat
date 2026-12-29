@@ -1,21 +1,23 @@
 import { useSyncExternalStore } from "react"
 import { getSettings, type Interval } from "./settings"
-import { getTracks, type Track } from "./tracks"
+import { getTracks, type Track, type TrackSource } from "./tracks"
+import { fetchAudio, getAudioCredentials } from "./audio-source"
+import { fadeGain, matchesTrackSource, spotifyTrackUri } from "./track-data"
 import { playSignal, stopSignal } from "./signal"
 import { isDisliked } from "./marks"
 import { claimAudio, registerAudio } from "./focus"
 import { ymWidget } from "./ym-widget"
 import { clearYmIssue, raiseYmIssue } from "./ym-status"
+import { spotifyWidget } from "./spotify-widget"
+import { clearSpotifyIssue, detectSpotifyPreview, detectSpotifyTrackEnded, raiseSpotifyIssue } from "./spotify-status"
 
 const START_TIMEOUT_MS = 12_000 // попросили играть, а PLAYING нет — сообщаем, что не запускается
 const PREVIEW_SEC = 30 // столько играют треки без подписки
 
-// Плеер живёт вне React: держит очередь, таймер «90 секунд» и командует виджетом
-// Яндекс Музыки. Виджету каждый раз отдаём очередь из одного трека — так он не
-// переключает треки сам, и смену (с Bring the action) полностью ведём мы.
-//
-// Ограничения протокола виджета: нет перемотки, громкости и текущей позиции.
-// Время на экране — наш собственный отсчёт с момента старта трека.
+// Плеер живёт вне React: держит очередь, таймер «90 секунд» и командует виджетами
+// Яндекс Музыки, Spotify Embed (iframe) и прямым аудиопотоком.
+// Виджету ЯМ каждый раз отдаём очередь из одного трека — так он не переключает
+// треки сам, и смену (с Bring the action) полностью ведём мы.
 
 type Status = "idle" | "loading" | "playing" | "paused" | "changing"
 
@@ -23,30 +25,57 @@ export type PlayerState = {
   queue: string[]
   qi: number
   status: Status
-  elapsed: number // сколько играет текущий трек, секунд (по статусам виджета)
+  elapsed: number // сколько играет текущий трек, секунд
   previewId: string | null // трек, запущенный из базы, вне очереди
   time: number
   duration: number
   paused: boolean
+  error: string | null
 }
 
 class Player {
   private gen = 0
   private pending: number | null = null // куда идёт автоматический переход
   private wantId: string | null = null // какой трек мы попросили у виджета
+  private wantSpotifyUri: string | null = null
   private failures = 0 // подряд недоступных треков — чтобы не крутиться бесконечно
   private startTimer: ReturnType<typeof setTimeout> | undefined
+  private spotifyStartTimer: ReturnType<typeof setTimeout> | undefined
+  private spotifyDurationSec = 0
+  private spotifyLastPosMs = 0
+  private audio = new Audio()
+  private context: AudioContext | null = null
+  private gain: GainNode | null = null
+  private audioUrl: string | null = null
+  private audioRequest: AbortController | null = null
   private s: Omit<PlayerState, "time" | "duration" | "paused"> = {
-    queue: [], qi: 0, status: "idle", elapsed: 0, previewId: null,
+    queue: [], qi: 0, status: "idle", elapsed: 0, previewId: null, error: null,
   }
   private snap: PlayerState = { ...this.s, time: 0, duration: 0, paused: true }
   private listeners = new Set<() => void>()
 
   constructor() {
+    this.audio.preload = "auto"
+    this.audio.addEventListener("playing", () => {
+      if (this.isDirect() && this.audioUrl && this.s.status === "loading") this.emit({ status: "playing", error: null })
+    })
+    this.audio.addEventListener("loadedmetadata", () => this.isDirect() && this.emit())
+    this.audio.addEventListener("ended", () => {
+      if (!this.isDirect() || this.s.status !== "playing") return
+      if (this.s.previewId != null) this.stop()
+      else this.advance()
+    })
+    this.audio.addEventListener("error", () => {
+      if (this.isDirect() && this.audioUrl) this.emit({ status: "paused", error: "Браузер не смог воспроизвести аудиофайл. Проверьте ссылку и формат файла." })
+    })
     registerAudio("player", () => this.yieldAudio())
     ymWidget.on((e) => {
       if (e.type === "state") this.onWidgetState(e.trackId, e.status)
       if (e.type === "error") this.onWidgetError()
+    })
+    spotifyWidget.on((e) => {
+      if (e.type === "update") this.onSpotifyUpdate(e)
+      if (e.type === "blocked") this.onSpotifyBlocked(e.reason)
     })
 
     let last = performance.now()
@@ -55,10 +84,12 @@ class Player {
       const dt = (now - last) / 1000
       last = now
       if (this.s.status === "playing") {
-        this.s.elapsed += dt
+        if (this.isDirect()) this.s.elapsed = this.audio.currentTime
+        else if (!this.isSpotify()) this.s.elapsed += dt
         const cfg = getSettings()
         if (cfg.timed && this.s.previewId == null && this.s.elapsed >= cfg.timedSec) this.advance()
       }
+      this.applyVolume()
       this.emit()
     }, 250)
   }
@@ -69,10 +100,15 @@ class Player {
   private emit(patch?: Partial<typeof this.s>) {
     if (patch) Object.assign(this.s, patch)
     const t = this.current()
+    const duration = this.isDirect() && Number.isFinite(this.audio.duration)
+      ? this.audio.duration
+      : this.isSpotify() && this.spotifyDurationSec > 0
+        ? this.spotifyDurationSec
+        : t?.durationMs ? t.durationMs / 1000 : 0
     this.snap = {
       ...this.s,
       time: this.s.status === "idle" ? 0 : this.s.elapsed,
-      duration: t?.durationMs ? t.durationMs / 1000 : 0,
+      duration,
       paused: this.s.status !== "playing" && this.s.status !== "loading",
     }
     this.listeners.forEach((fn) => fn())
@@ -83,9 +119,77 @@ class Player {
     return id == null ? undefined : getTracks().byId.get(id)
   }
 
-  // ---------- события виджета ----------
+  private isDirect() { return this.current()?.source === "audio" }
+  private isSpotify() { return this.current()?.source === "spotify" }
+
+  private unlockAudio() {
+    if (!this.context) {
+      this.context = new AudioContext()
+      this.gain = this.context.createGain()
+      this.context.createMediaElementSource(this.audio).connect(this.gain).connect(this.context.destination)
+    }
+    return this.context.resume()
+  }
+
+  private applyVolume() {
+    if (!this.gain || !this.context || !this.isDirect()) return
+    const cfg = getSettings()
+    const limit = cfg.timed && this.s.previewId == null ? Math.min(this.audio.duration, cfg.timedSec) : this.audio.duration
+    const fade = cfg.fadeOut ? fadeGain(this.audio.currentTime, limit, cfg.fadeSec) : 1
+    this.gain.gain.setTargetAtTime(Math.max(0, Math.min(1, cfg.vol / 100)) * fade, this.context.currentTime, 0.04)
+  }
+
+  private releaseAudio() {
+    this.audioRequest?.abort()
+    this.audioRequest = null
+    this.audio.pause()
+    if (this.audioUrl) URL.revokeObjectURL(this.audioUrl)
+    this.audioUrl = null
+    this.audio.removeAttribute("src")
+    this.audio.load()
+  }
+
+  private async startAudio(t: Track, generation: number) {
+    const request = new AbortController()
+    this.audioRequest = request
+    const timeout = setTimeout(() => request.abort(new DOMException("Audio timeout", "TimeoutError")), 60_000)
+    try {
+      // resume вызывается в том же пользовательском действии, до загрузки файла.
+      await this.unlockAudio()
+      if (generation !== this.gen) return
+      const blob = await fetchAudio(t.url!, t.auth, getAudioCredentials(t.id), request.signal)
+      if (generation !== this.gen) return
+      this.audioUrl = URL.createObjectURL(blob)
+      this.audio.src = this.audioUrl
+      this.gain?.gain.setValueAtTime(Math.max(0, Math.min(1, getSettings().vol / 100)), this.context!.currentTime)
+      await this.audio.play()
+    } catch (error) {
+      if (generation !== this.gen) return
+      const message = request.signal.reason?.name === "TimeoutError" ? "Аудиофайл загружается слишком долго. Попробуйте ещё раз." : error instanceof DOMException && error.name === "NotAllowedError" ? "Нажмите «Играть» ещё раз, чтобы браузер разрешил звук." : error instanceof Error ? error.message : "Не удалось включить аудиофайл."
+      this.emit({ status: "paused", error: message })
+    } finally {
+      clearTimeout(timeout)
+      if (this.audioRequest === request) this.audioRequest = null
+    }
+  }
+
+  private async resumeAudio() {
+    if (!this.audioUrl) return this.startCurrent()
+    const generation = ++this.gen
+    this.emit({ status: "loading", error: null })
+    try {
+      await this.unlockAudio()
+      if (generation !== this.gen) return
+      this.applyVolume()
+      await this.audio.play()
+    } catch {
+      if (generation === this.gen) this.emit({ status: "paused", error: "Не удалось продолжить воспроизведение. Попробуйте включить трек заново." })
+    }
+  }
+
+  // ---------- события виджета ЯМ ----------
   private onWidgetState(trackId: string | null, status: string) {
-    if (trackId !== this.wantId || this.s.status === "idle" || this.s.status === "changing") return
+    if (this.isDirect() || this.isSpotify() || trackId !== this.wantId || this.s.status === "idle" || this.s.status === "changing") return
     if (status === "PLAYING") {
       this.failures = 0
       this.waitStart(false)
@@ -108,9 +212,66 @@ class Player {
     else if (e > PREVIEW_SEC + 15) clearYmIssue("preview") // трек доиграл дальше 30 секунд — подписка есть
   }
 
-  private pauseWidget() {
+  // ---------- события виджета Spotify ----------
+  private onSpotifyUpdate(e: { playingURI: string | null; isPaused: boolean; isBuffering: boolean; positionMs: number; durationMs: number }) {
+    if (!this.isSpotify() || this.s.status === "idle" || this.s.status === "changing") return
+    if (this.wantSpotifyUri && e.playingURI && e.playingURI !== this.wantSpotifyUri) return
+
+    const prevPlaying = this.s.status === "playing"
+    const prevPosMs = this.spotifyLastPosMs
+    const prevDurMs = this.spotifyDurationSec * 1000
+
+    if (e.durationMs > 0) {
+      this.spotifyDurationSec = e.durationMs / 1000
+      const mode = detectSpotifyPreview(e.durationMs, this.current()?.durationMs)
+      if (mode === "preview") raiseSpotifyIssue("preview")
+      else if (mode === "full") clearSpotifyIssue("preview")
+    }
+
+    const ended = detectSpotifyTrackEnded(
+      { positionMs: prevPosMs, durationMs: prevDurMs, playing: prevPlaying },
+      { positionMs: e.positionMs, durationMs: e.durationMs, isPaused: e.isPaused },
+    )
+    this.spotifyLastPosMs = e.positionMs
+
+    if (ended) {
+      if (this.s.previewId != null) return this.emit({ previewId: null, status: "idle", elapsed: 0 })
+      return this.advance()
+    }
+
+    if (!e.isPaused) {
+      this.failures = 0
+      this.waitSpotifyStart(false)
+      this.s.elapsed = e.positionMs / 1000
+      const cfg = getSettings()
+      if (cfg.timed && this.s.previewId == null && this.s.elapsed >= cfg.timedSec) {
+        this.emit({ status: "playing", error: null })
+        return this.advance()
+      }
+      this.emit({ status: "playing", error: null })
+    } else if (prevPlaying && !e.isBuffering) {
+      this.s.elapsed = e.positionMs / 1000
+      this.emit({ status: "paused" })
+    } else if (this.s.status === "paused") {
+      this.s.elapsed = e.positionMs / 1000
+      this.emit()
+    }
+  }
+
+  private onSpotifyBlocked(reason: string) {
+    if (!this.isSpotify()) return
+    this.waitSpotifyStart(false)
+    if (this.s.status === "loading" || this.s.status === "playing") {
+      this.emit({ status: "paused", error: reason })
+    }
+  }
+
+  private pauseSource() {
     this.waitStart(false)
+    this.waitSpotifyStart(false)
     ymWidget.pause()
+    spotifyWidget.pause()
+    this.audio.pause()
   }
 
   // Ждём PLAYING после команды «играть»; не дождались — говорим, что трек не запускается
@@ -120,8 +281,15 @@ class Player {
     else clearYmIssue("stuck")
   }
 
+  private waitSpotifyStart(on: boolean) {
+    clearTimeout(this.spotifyStartTimer)
+    if (on) this.spotifyStartTimer = setTimeout(() => raiseSpotifyIssue("stuck"), START_TIMEOUT_MS)
+    else clearSpotifyIssue("stuck")
+  }
+
   // Трек недоступен или не играет — берём следующий и коротко говорим об этом
   private onWidgetError() {
+    if (this.isDirect() || this.isSpotify()) return
     if (this.s.status !== "loading" && this.s.status !== "playing") return
     raiseYmIssue("unavailable", 6_000)
     if (this.s.previewId != null) return this.emit({ previewId: null, status: "idle" })
@@ -133,11 +301,32 @@ class Player {
   // ---------- запуск трека ----------
   private startTrack(t: Track | undefined) {
     if (!t) return this.stop()
+    const generation = ++this.gen
+    this.pauseSource()
+    this.releaseAudio()
     this.wantId = t.id
+    this.wantSpotifyUri = null
+    this.spotifyDurationSec = 0
+    this.spotifyLastPosMs = 0
     claimAudio("player")
+    this.emit({ status: "loading", elapsed: 0, error: null })
+    if (t.source === "audio") {
+      void this.startAudio(t, generation)
+      return
+    }
+    if (t.source === "spotify") {
+      const uri = spotifyTrackUri(t)
+      if (!uri) {
+        this.emit({ status: "paused", error: "Некорректная ссылка на трек Spotify." })
+        return
+      }
+      this.wantSpotifyUri = uri
+      spotifyWidget.playUri(uri)
+      this.waitSpotifyStart(true)
+      return
+    }
     ymWidget.playTracks([{ trackId: t.id, albumId: t.albumId, title: t.title, subtitle: t.artist }])
     this.waitStart(true)
-    this.emit({ status: "loading", elapsed: 0 })
   }
 
   private startCurrent() {
@@ -149,7 +338,7 @@ class Player {
     const g = ++this.gen
     this.pending = i
     this.emit({ status: "changing" })
-    this.pauseWidget()
+    this.pauseSource()
     if (getSettings().bta) await playSignal()
     if (g !== this.gen) return
     this.pending = null
@@ -178,7 +367,9 @@ class Player {
   private yieldAudio() {
     if (this.s.status === "changing") return this.stop()
     if (this.s.status === "playing" || this.s.status === "loading") {
-      this.pauseWidget()
+      this.gen++
+      this.audioRequest?.abort()
+      this.pauseSource()
       this.emit({ status: "paused" })
     }
   }
@@ -202,11 +393,21 @@ class Player {
     if (this.s.status === "changing" && this.pending != null) return this.switchTo(this.pending)
     if (this.s.status === "paused") {
       claimAudio("player")
+      if (this.isDirect()) return void this.resumeAudio()
+      if (this.isSpotify()) {
+        if (!this.wantSpotifyUri) return this.startCurrent()
+        spotifyWidget.resume()
+        this.waitSpotifyStart(true)
+        this.emit({ status: "loading", error: null })
+        return
+      }
       ymWidget.resume()
       this.waitStart(true)
       this.emit({ status: "loading" }) // время пойдёт, когда виджет подтвердит PLAYING
     } else {
-      this.pauseWidget()
+      this.gen++
+      this.audioRequest?.abort()
+      this.pauseSource()
       this.emit({ status: "paused" })
     }
   }
@@ -257,13 +458,40 @@ class Player {
     this.emit({ qi })
   }
 
+  forgetTrack(id: string) {
+    if (this.s.previewId === id) this.stop()
+    this.removeFromQueue(id)
+  }
+
+  seek(time: number) {
+    if (this.isDirect()) {
+      if (!this.audioUrl || !Number.isFinite(this.audio.duration)) return
+      this.audio.currentTime = Math.max(0, Math.min(time, this.audio.duration))
+      this.emit({ elapsed: this.audio.currentTime })
+      this.applyVolume()
+      return
+    }
+    if (this.isSpotify()) {
+      const duration = this.spotifyDurationSec || (this.current()?.durationMs ? this.current()!.durationMs! / 1000 : 0)
+      if (duration <= 0) return
+      const clamped = Math.max(0, Math.min(time, duration))
+      spotifyWidget.seek(clamped)
+      this.spotifyLastPosMs = clamped * 1000
+      this.emit({ elapsed: clamped })
+    }
+  }
+
   stop() {
     this.gen++
     this.pending = null
     this.wantId = null
-    if (this.s.status !== "idle") this.pauseWidget()
+    this.wantSpotifyUri = null
+    this.spotifyDurationSec = 0
+    this.spotifyLastPosMs = 0
+    if (this.s.status !== "idle") this.pauseSource()
+    this.releaseAudio()
     stopSignal()
-    this.emit({ status: "idle", elapsed: 0, previewId: null })
+    this.emit({ status: "idle", elapsed: 0, previewId: null, error: null })
   }
 
   // Прослушивание из базы треков — вне очереди
@@ -280,8 +508,11 @@ class Player {
 export const player = new Player()
 export const usePlayer = () => useSyncExternalStore(player.subscribe, player.getSnapshot)
 
-export function buildQueue(tracks: Track[], intervals: Interval[], shuffle: boolean) {
-  const list = tracks.filter((t) => !isDisliked(t.id) && intervals.some((i) => t.bpm >= i.from && t.bpm <= i.to))
+export function buildQueue(tracks: Track[], intervals: Interval[], shuffle: boolean, source: TrackSource = "all", tags: string[] = []) {
+  const list = tracks.filter((t) => !isDisliked(t.id)
+    && intervals.some((i) => t.bpm >= i.from && t.bpm <= i.to)
+    && matchesTrackSource(t, source)
+    && tags.every((tag) => t.tags?.some((value) => value.toLocaleLowerCase("ru") === tag.toLocaleLowerCase("ru"))))
   if (shuffle) {
     for (let i = list.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1))

@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 import { Music2, X } from "lucide-react"
 import { ymWidget } from "@/lib/ym-widget"
-import { getTracks } from "@/lib/tracks"
+import { getTracks, useTracks } from "@/lib/tracks"
+import { usePlayer } from "@/lib/player"
 import { useSettings } from "@/lib/settings"
 import { usePage } from "@/lib/nav"
 import { cn } from "@/lib/utils"
@@ -73,13 +74,17 @@ export function YmWidgetSlot({ className }: { className?: string }) {
 // В репитере и тренажёре ЯМ не участвует — там виджет и кнопка скрыты в любом режиме (iframe не выгружаем).
 export function YmWidgetDock() {
   const { ymView } = useSettings()
+  const p = usePlayer()
+  const { byId } = useTracks()
   const currentSlot = useSlot()
-  const target = ymView === "embed" ? currentSlot : null
+  const activeId = p.previewId ?? (p.status !== "idle" ? p.queue[p.qi] : null)
+  const isSpotifyActive = activeId ? byId.get(activeId)?.source === "spotify" : false
+  const target = ymView === "embed" && !isSpotifyActive ? currentSlot : null
   const ref = useRef<HTMLElement>(null)
   const [peekFor, setPeekFor] = useState<string | null>(null) // открыт ли скрытый виджет; сбрасывается при смене режима
   const peek = peekFor === ymView
   const page = usePage()
-  const offPage = page === "repeater" || page === "trainer"
+  const offPage = page === "repeater" || page === "trainer" || isSpotifyActive
   const concealed = ymView === "button" || ymView === "hidden"
   const hidden = offPage || (concealed && !peek)
 
