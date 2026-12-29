@@ -77,6 +77,20 @@ class YmWidget {
     this.setSnap({ ready: false })
   }
 
+  recheck() {
+    if (!this.frame || !this.supported) return
+    if (this.snap.ready) {
+      clearYmIssue("unreachable")
+      return
+    }
+    clearYmIssue("unreachable")
+    clearTimeout(this.readyTimer)
+    this.readyTimer = setTimeout(() => raiseYmIssue("unreachable"), READY_TIMEOUT_MS)
+    // Перезагружаем виджет, чтобы заново получить READY
+    const currentSrc = this.frame.src
+    if (currentSrc) this.frame.src = currentSrc
+  }
+
   private post(m: object) {
     this.frame?.contentWindow?.postMessage(m, YM_ORIGIN)
   }

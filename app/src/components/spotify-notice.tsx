@@ -17,24 +17,24 @@ type Message = {
 const MESSAGES: Record<SpotifyIssue, Message> = {
   insecure: {
     title: "Spotify не заиграет по http",
-    text: "Встроенный плеер Spotify использует защищённый поток (DRM) и работает только на https или localhost.",
+    text: "Откройте сайт по защищённому адресу https или на localhost.",
     tone: "error",
   },
   unreachable: {
-    title: "Spotify iframe не загрузился",
-    text: "Браузер или сеть не открыли open.spotify.com. Проверьте интернет, VPN (если Spotify недоступен в регионе) и отключите блокировщик сторонних фреймов для этого сайта.",
+    title: "Spotify не отвечает",
+    text: "Не удалось подключиться к Spotify. Проверьте интернет, VPN (если сервис недоступен в регионе) и блокировщик рекламы.",
     tone: "error",
     action: { label: "Проверить снова", onClick: () => spotifyWidget.checkAvailability() },
   },
   stuck: {
-    title: "Трек Spotify не запустился автоматически",
-    text: "Браузер мог заблокировать автозапуск внутри iframe. Нажмите ▶ прямо в виджете Spotify один раз — дальше переключение будет работать само.",
+    title: "Трек Spotify не запустился сам",
+    text: "Браузер ограничил автозапуск. Нажмите ▶ прямо в плеере Spotify один раз — дальше переключение заработает само.",
     tone: "info",
     close: "clear",
   },
   preview: {
     title: "В Spotify играют отрывки по 30 секунд",
-    text: "Для полных треков нужен вход в Spotify Premium в этом же браузере и разрешённые сторонние cookie для open.spotify.com (в Safari отключите «Предотвращать межсайтовое отслеживание»).",
+    text: "Чтобы слушать целиком, войдите в Spotify Premium в этом браузере и разрешите сторонние cookie для open.spotify.com.",
     tone: "info",
     action: { label: "Войти в Spotify", href: SPOTIFY_ORIGIN },
     close: "dismiss",

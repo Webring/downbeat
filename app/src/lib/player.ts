@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react"
 import { getSettings, type Interval } from "./settings"
 import { getTracks, type Track, type TrackSource } from "./tracks"
 import { fetchAudio, getAudioCredentials } from "./audio-source"
-import { fadeGain, matchesTrackSource, spotifyTrackUri } from "./track-data"
+import { deduplicateTracks, fadeGain, matchesTrackSource, spotifyTrackUri, type TrackSourceKind } from "./track-data"
 import { playSignal, stopSignal } from "./signal"
 import { isDisliked } from "./marks"
 import { claimAudio, registerAudio } from "./focus"
@@ -508,11 +508,21 @@ class Player {
 export const player = new Player()
 export const usePlayer = () => useSyncExternalStore(player.subscribe, player.getSnapshot)
 
-export function buildQueue(tracks: Track[], intervals: Interval[], shuffle: boolean, source: TrackSource = "all", tags: string[] = []) {
-  const list = tracks.filter((t) => !isDisliked(t.id)
+export function buildQueue(
+  tracks: Track[],
+  intervals: Interval[],
+  shuffle: boolean,
+  source: TrackSource = "all",
+  tags: string[] = [],
+  options?: { dedupe?: boolean; preferred?: TrackSourceKind },
+) {
+  let list = tracks.filter((t) => !isDisliked(t.id)
     && intervals.some((i) => t.bpm >= i.from && t.bpm <= i.to)
     && matchesTrackSource(t, source)
     && tags.every((tag) => t.tags?.some((value) => value.toLocaleLowerCase("ru") === tag.toLocaleLowerCase("ru"))))
+  if (options?.dedupe) {
+    list = deduplicateTracks(list, options.preferred ?? "yandex")
+  }
   if (shuffle) {
     for (let i = list.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1))

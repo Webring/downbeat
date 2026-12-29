@@ -13,6 +13,8 @@ export type Settings = {
   bta: boolean // Bring the action при смене трека
   vol: number
   trackSource: TrackSource
+  dedupe: boolean // не дублировать одинаковые треки из разных стримингов
+  preferSource: "yandex" | "spotify" // какой сервис предпочесть при совпадении треков
   tags: string[]
   fadeOut: boolean
   fadeSec: number
@@ -35,6 +37,8 @@ const DEFAULTS: Settings = {
   bta: true,
   vol: 90,
   trackSource: "all",
+  dedupe: true,
+  preferSource: "yandex",
   tags: [],
   fadeOut: true,
   fadeSec: 5,
@@ -66,6 +70,8 @@ function load(): Settings {
   const s = { ...DEFAULTS, ...saved }
   if (!YM_VIEWS.includes(s.ymView)) s.ymView = DEFAULTS.ymView // режим из старой версии
   if (!["all", "yandex", "spotify", "audio", "custom"].includes(s.trackSource)) s.trackSource = "all"
+  if (typeof s.dedupe !== "boolean") s.dedupe = true
+  if (s.preferSource !== "yandex" && s.preferSource !== "spotify") s.preferSource = "yandex"
   if (!Array.isArray(s.tags) || !s.tags.every((tag) => typeof tag === "string")) s.tags = []
   if (!Number.isFinite(s.fadeSec) || s.fadeSec < 1 || s.fadeSec > 30) s.fadeSec = 5
   if (typeof s.localServerUrl !== "string" || !s.localServerUrl.trim()) s.localServerUrl = DEFAULTS.localServerUrl

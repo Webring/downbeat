@@ -98,7 +98,7 @@ export function HomePage() {
             to="local"
             icon={HardDrive}
             title="Управление локальным плеером"
-            description="Играет аудиофайлы напрямую с вашего Mac или Windows через лёгкий агент на Bun. Перемотка, затухание, режим 90 секунд, обложки и редактирование BPM."
+            description="Музыка напрямую с вашего Mac или Windows. Перемотка, громкость, плавное затухание, 90 секунд, обложки и редактирование BPM."
             badge={agentStatus?.ok ? `Подключено · ${agentStatus.trackCount} треков` : "Mac / Windows"}
             badgeActive={agentStatus?.ok}
           />
@@ -106,7 +106,7 @@ export function HomePage() {
             to="streaming"
             icon={Disc3}
             title="Плеер из стримингов"
-            description="Яндекс Музыка, Spotify (iframe) и прямые аудиоссылки. Встроенная база треков, интервалы BPM, теги, 90 секунд и Bring the action."
+            description="Яндекс Музыка, Spotify и прямые аудиоссылки. Встроенная база треков, интервалы BPM, теги, 90 секунд и Bring the action."
             badge="ЯМ · Spotify · URL"
             footer={
               <a

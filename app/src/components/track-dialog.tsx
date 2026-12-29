@@ -2,7 +2,6 @@ import { useId, useRef, useState } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
-import { SpotifyIframeCheck } from "@/components/spotify-widget-frame"
 import { getTracks, saveCustomTrack, setTrackTags, type AudioAuth, type Track } from "@/lib/tracks"
 import { audioHeaders, getAudioCredentials, setAudioCredentials } from "@/lib/audio-source"
 import { normalizeTags, parseSpotifyUrl, parseTrackUrl, parseYandexUrl, spotifyTrackUrl, validateAuth, validateBpm, type TrackSourceKind } from "@/lib/track-data"
@@ -126,7 +125,7 @@ export function TrackDialog({ track, onClose }: { track?: Track; onClose: () => 
                 }}
               >
                 <option value="yandex">Яндекс Музыка</option>
-                <option value="spotify">Spotify (iframe)</option>
+                <option value="spotify">Spotify</option>
                 <option value="audio">Аудиофайл по ссылке</option>
               </select>
             </div>
@@ -152,11 +151,10 @@ export function TrackDialog({ track, onClose }: { track?: Track; onClose: () => 
               {source === "audio" && <p className="text-xs text-muted-foreground">Сервер с файлом должен разрешать доступ с этого сайта (CORS).</p>}
               {source === "spotify" && (
                 <p className="text-xs text-muted-foreground">
-                  {fetchingMeta ? "Подгружаем название трека из Spotify…" : "Играет через официальный iframe Spotify без Client ID. Для полных треков нужен вход в Spotify Premium в этом браузере."}
+                  {fetchingMeta ? "Подгружаем название трека из Spotify…" : "Для полных треков нужен вход в Spotify Premium в этом браузере."}
                 </p>
               )}
             </div>
-            {source === "spotify" && <SpotifyIframeCheck compact />}
             <div className="space-y-1.5">
               <label htmlFor={`${id}-title`} className="text-sm font-medium">Название</label>
               <Input id={`${id}-title`} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={300} placeholder="Необязательно — можно подписать трек" />

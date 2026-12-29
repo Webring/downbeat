@@ -116,6 +116,56 @@ export function matchesTrackSource(track: Pick<Track, "source" | "custom">, sour
   return !track.source || track.source === "yandex"
 }
 
+const VERSION_TAG_RE = /\b(remix|rmx|rework|bootleg|acoustic|unplugged|live|cover|mashup|slowed|sped up|speed up|nightcore|instrumental)\b/gi
+const TITLE_NOISE_RE = /\b(original|radio|extended|album|single|clean|explicit|version|edit|remaster(?:ed)?|official|audio|video)\b/gi
+
+function normText(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/[^\p{L}\p{N}\s]/gu, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+}
+
+// Ключ для обнаружения одинаковых треков из разных сервисов (например, ЯМ и Spotify).
+// Разные версии (remix, acoustic, live, cover) получают разные ключи и не схлопываются.
+export function trackDedupeKey(track: Pick<Track, "id" | "artist" | "title">): string {
+  const primaryArtist = normText(track.artist.split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bпри уч\.?\b)\s*/i)[0] ?? "")
+  const versions = [...new Set((track.title.match(VERSION_TAG_RE) ?? []).map((v) => v.toLowerCase()))].sort().join("+")
+  const coreTitle = normText(
+    track.title
+      .replace(/[([{].*?[)\]}]/g, " ")
+      .replace(/\s+(?:feat|ft|featuring)\.?\s+.*$/i, " ")
+      .replace(TITLE_NOISE_RE, " "),
+  )
+  if (!primaryArtist || !coreTitle) return `id:${track.id}`
+  return `${primaryArtist}::${coreTitle}${versions ? `::${versions}` : ""}`
+}
+
+export function deduplicateTracks<T extends Pick<Track, "id" | "artist" | "title" | "source" | "custom">>(
+  tracks: T[],
+  preferred: TrackSourceKind = "yandex",
+): T[] {
+  const rank = (t: T): number => {
+    const src: TrackSourceKind = t.source ?? "yandex"
+    if (src === preferred) return 0
+    if (src === "yandex") return 1
+    if (src === "spotify") return 2
+    return 3
+  }
+  const bestByKey = new Map<string, T>()
+  for (const t of tracks) {
+    const key = trackDedupeKey(t)
+    const prev = bestByKey.get(key)
+    if (!prev || rank(t) < rank(prev) || (rank(t) === rank(prev) && Boolean(t.custom) && !prev.custom)) {
+      bestByKey.set(key, t)
+    }
+  }
+  const chosen = new Set(bestByKey.values())
+  return tracks.filter((t) => chosen.has(t))
+}
+
 export function validateBpm(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 1 || value > 400) {
     throw new Error("Укажите BPM от 1 до 400.")

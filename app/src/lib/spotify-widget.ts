@@ -240,7 +240,7 @@ class SpotifyWidget {
 
     this.readyTimer = setTimeout(() => {
       if (gen !== this.initGen) return
-      this.fail("Встроенный плеер Spotify не ответил (iframe заблокирован браузером, расширением или недоступен без VPN).")
+      this.fail("Spotify не ответил вовремя — проверьте интернет, VPN или блокировщик рекламы.")
     }, READY_TIMEOUT_MS)
 
     try {

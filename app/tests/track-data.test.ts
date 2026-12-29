@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { fadeGain, matchesTrackSource, normalizeTags, parseLibrary, parseSpotifyUrl, parseTrackUrl, parseYandexUrl, serializeLibrary, spotifyTrackId, spotifyTrackUri, validateAuth, validateCustomTrack } from "../src/lib/track-data.ts"
+import { deduplicateTracks, fadeGain, matchesTrackSource, normalizeTags, parseLibrary, parseSpotifyUrl, parseTrackUrl, parseYandexUrl, serializeLibrary, spotifyTrackId, spotifyTrackUri, trackDedupeKey, validateAuth, validateCustomTrack } from "../src/lib/track-data.ts"
 
 const yandex = { id: "123", albumId: "45", source: "yandex", url: "https://music.yandex.ru/album/45/track/123?utm_source=share", title: "Трек", artist: "Артист", bpm: 108, tags: ["разминка"] }
 const spotify = { id: "spotify:4cOdK2wGLETKBW3PvgPWqT", source: "spotify", url: "https://open.spotify.com/intl-ru/track/4cOdK2wGLETKBW3PvgPWqT?si=abc", title: "Never Gonna Give You Up", artist: "Rick Astley", bpm: 113, cover: "https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e02baf89eb11ec7c657805d2da0", tags: ["fast"] }
@@ -88,6 +88,21 @@ test("фильтр источников различает ЯМ, Spotify, ауд
   assert.equal(matchesTrackSource(spCustom, "custom"), true)
   assert.equal(matchesTrackSource(ymBuiltin, "custom"), false)
   assert.equal(matchesTrackSource(spCustom, "all"), true)
+})
+
+test("дедупликация стримингов убирает повторы между сервисами, но не склеивает ремиксы", () => {
+  const ymOrig = { id: "1", artist: "Eminem, Rihanna", title: "Love The Way You Lie (feat. Rihanna)", source: "yandex" as const, custom: false }
+  const spOrig = { id: "spotify:15JINEqzVMv3SvJTAXAKED", artist: "Eminem", title: "Love The Way You Lie - Radio Edit", source: "spotify" as const, custom: true }
+  const spRemix = { id: "spotify:abc1234567890123456789", artist: "Eminem", title: "Love The Way You Lie (Club Remix)", source: "spotify" as const, custom: true }
+
+  assert.equal(trackDedupeKey(ymOrig), trackDedupeKey(spOrig))
+  assert.notEqual(trackDedupeKey(ymOrig), trackDedupeKey(spRemix))
+
+  const preferYm = deduplicateTracks([ymOrig, spOrig, spRemix], "yandex")
+  assert.deepEqual(preferYm.map((t) => t.id), [ymOrig.id, spRemix.id])
+
+  const preferSp = deduplicateTracks([ymOrig, spOrig, spRemix], "spotify")
+  assert.deepEqual(preferSp.map((t) => t.id), [spOrig.id, spRemix.id])
 })
 
 test("невалидный импорт и дубли ID отклоняются целиком", () => {

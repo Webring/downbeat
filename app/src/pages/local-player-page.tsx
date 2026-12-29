@@ -1,89 +1,25 @@
-import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react"
-import {
-  CheckCircle2, CircleAlert, FolderOpen, FolderPlus, Loader2, Pause, Pencil, Play, Plus,
-  RefreshCw, Repeat1, Search, SkipBack, SkipForward, ThumbsDown, ThumbsUp, Timer, Trash2, Volume2, X,
-} from "lucide-react"
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react"
+import { FolderPlus, Pencil, RefreshCw, SlidersHorizontal, ThumbsDown, ThumbsUp, Trash2, Volume2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Slider } from "@/components/ui/slider"
-import { Switch } from "@/components/ui/switch"
-import { Separator } from "@/components/ui/separator"
 import { Input } from "@/components/ui/input"
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
+import {
+  BpmIntervalsSection, BtaOptionRow, NowPlayingCard, OptionRow, PlayerLayout, QueuePanel,
+  SectionTitle, ServiceStatusBar, StatusDot, TagFilterSection, type StatusTone,
+} from "@/components/player-shell"
 import { selectClass } from "@/components/track-dialog"
 import { cn } from "@/lib/utils"
 import {
-  buildLocalQueue, getLocalToken, localMarkId, localPlayer, localTrackLabel, useLocalPlayer,
+  buildLocalQueue, getLocalToken, localMarkId, localPlayer, useLocalPlayer,
   type LocalTrack,
 } from "@/lib/local-player"
 import { intervalsToQuery, setSettings, useSettings, type Interval } from "@/lib/settings"
 import { replaceQuery } from "@/lib/nav"
 import { normalizeTags } from "@/lib/track-data"
 import { toggleMark, useMarks, type Mark } from "@/lib/marks"
-import { getSignalName, playSignal, setCustomSignal, subscribeSignal } from "@/lib/signal"
 
-const fmt = (s: number) => (isFinite(s) && s >= 0 ? `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}` : "0:00")
-
-function SectionTitle({ children, aside }: { children: React.ReactNode; aside?: React.ReactNode }) {
-  return (
-    <div className="mb-4 flex items-baseline justify-between">
-      <h2 className="text-[11px] font-medium tracking-[0.18em] text-muted-foreground uppercase">{children}</h2>
-      {aside && <span className="text-xs text-muted-foreground">{aside}</span>}
-    </div>
-  )
-}
-
-function IntervalRow({ value, bounds, onChange, onRemove }: {
-  value: Interval
-  bounds: [number, number]
-  onChange: (v: Interval) => void
-  onRemove?: () => void
-}) {
-  return (
-    <div className="group flex items-center gap-4">
-      <div className="w-[112px] shrink-0 text-sm whitespace-nowrap tabular">
-        <span className="font-medium">{value.from}</span>
-        <span className="text-muted-foreground"> — </span>
-        <span className="font-medium">{value.to}</span>
-        <span className="ml-1 text-xs text-muted-foreground">bpm</span>
-      </div>
-      <Slider
-        value={[value.from, value.to]}
-        min={bounds[0]}
-        max={bounds[1]}
-        onValueChange={(v) => {
-          const [from, to] = v as number[]
-          onChange({ from, to })
-        }}
-        className="flex-1"
-      />
-      <Button
-        variant="ghost" size="icon-sm" onClick={onRemove} aria-label="Убрать интервал"
-        className={cn("text-muted-foreground", !onRemove && "invisible")}
-      >
-        <X />
-      </Button>
-    </div>
-  )
-}
-
-function OptionRow({ title, hint, checked, onChange, children }: {
-  title: string
-  hint?: string
-  checked: boolean
-  onChange: (v: boolean) => void
-  children?: React.ReactNode
-}) {
-  return (
-    <div className="flex items-start justify-between gap-6 py-3">
-      <div className="min-w-0">
-        <div className="text-sm">{title}</div>
-        {hint && <div className="mt-0.5 text-xs text-muted-foreground">{hint}</div>}
-        {children}
-      </div>
-      <Switch aria-label={title} checked={checked} onCheckedChange={(v) => onChange(v)} className="mt-0.5" />
-    </div>
-  )
-}
+const DEFAULT_AGENT_URL = "http://127.0.0.1:4123"
 
 function LocalMarkButtons({ trackId, mark }: { trackId: string; mark?: Mark }) {
   const mid = localMarkId(trackId)
@@ -152,7 +88,7 @@ function EditLocalTrackDialog({ track, onClose }: { track: LocalTrack; onClose: 
       <DialogContent>
         <form onSubmit={submit} className="flex min-h-0 flex-col">
           <DialogHeader>
-            <DialogTitle>Метаданные локального трека</DialogTitle>
+            <DialogTitle>Метаданные трека</DialogTitle>
             <DialogDescription className="truncate">{track.relativePath}</DialogDescription>
           </DialogHeader>
           <DialogBody className="space-y-4">
@@ -173,7 +109,7 @@ function EditLocalTrackDialog({ track, onClose }: { track: LocalTrack; onClose: 
             <div className="space-y-1.5">
               <label htmlFor={`${id}-tags`} className="text-sm font-medium">Теги</label>
               <Input id={`${id}-tags`} value={tags} onChange={(e) => setTags(e.target.value)} placeholder="разминка, медленный, турнир" />
-              <p className="text-xs text-muted-foreground">Сохраняется в локальном агенте (сам аудиофайл не изменяется).</p>
+              <p className="text-xs text-muted-foreground">Сохраняется локально — сам аудиофайл не меняется.</p>
             </div>
             {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
           </DialogBody>
@@ -187,30 +123,163 @@ function EditLocalTrackDialog({ track, onClose }: { track: LocalTrack; onClose: 
   )
 }
 
+function LocalAgentDialog({ open, onClose, onLibraryChanged }: {
+  open: boolean
+  onClose: () => void
+  onLibraryChanged: () => void
+}) {
+  const s = useSettings()
+  const lp = useLocalPlayer()
+  const [serverInput, setServerInput] = useState(s.localServerUrl)
+  const [tokenInput, setTokenInput] = useState(() => getLocalToken())
+  const [newFolder, setNewFolder] = useState("")
+  const [folderError, setFolderError] = useState<string | null>(null)
+  const [folderBusy, setFolderBusy] = useState(false)
+
+  const handleConnect = async (e: React.FormEvent) => {
+    e.preventDefault()
+    const ok = await localPlayer.connect(serverInput, tokenInput)
+    if (ok) onLibraryChanged()
+  }
+
+  const handleAddFolder = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!newFolder.trim()) return
+    setFolderError(null)
+    setFolderBusy(true)
+    try {
+      await localPlayer.addFolder(newFolder)
+      setNewFolder("")
+      onLibraryChanged()
+    } catch (err) {
+      setFolderError(err instanceof Error ? err.message : "Не удалось добавить папку.")
+    } finally {
+      setFolderBusy(false)
+    }
+  }
+
+  const handleRemoveFolder = async (dir: string) => {
+    setFolderError(null)
+    setFolderBusy(true)
+    try {
+      await localPlayer.removeFolder(dir)
+      onLibraryChanged()
+    } catch (err) {
+      setFolderError(err instanceof Error ? err.message : "Не удалось убрать папку.")
+    } finally {
+      setFolderBusy(false)
+    }
+  }
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Подключение локального агента</DialogTitle>
+          <DialogDescription>
+            По умолчанию плеер ищет агент на <code className="rounded bg-muted px-1 py-0.5 text-xs">127.0.0.1:4123</code>.
+          </DialogDescription>
+        </DialogHeader>
+        <DialogBody className="space-y-5">
+          <form onSubmit={handleConnect} className="space-y-3">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-medium text-muted-foreground">Адрес сервера</label>
+                {serverInput !== DEFAULT_AGENT_URL && (
+                  <button
+                    type="button"
+                    onClick={() => setServerInput(DEFAULT_AGENT_URL)}
+                    className="text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                  >
+                    Стандартный порт
+                  </button>
+                )}
+              </div>
+              <Input value={serverInput} onChange={(e) => setServerInput(e.target.value)} placeholder={DEFAULT_AGENT_URL} />
+            </div>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-muted-foreground">Токен доступа (если задан)</label>
+              <Input type="password" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} placeholder="необязательно" autoComplete="off" />
+            </div>
+            {lp.connectionError && <p role="alert" className="text-xs text-destructive">{lp.connectionError}</p>}
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" size="sm" disabled={lp.connection === "connecting"}>
+                {lp.connection === "connecting" ? "Подключение…" : lp.connection === "connected" ? "Переподключить" : "Подключиться"}
+              </Button>
+              {lp.connection === "connected" && (
+                <Button type="button" variant="outline" size="sm" onClick={() => void localPlayer.rescan().then(onLibraryChanged)} disabled={lp.rescanning}>
+                  <RefreshCw className={cn("size-3.5", lp.rescanning && "animate-spin")} />
+                  Пересканировать папки
+                </Button>
+              )}
+            </div>
+          </form>
+
+          {lp.connection === "connected" ? (
+            <div className="space-y-2.5 border-t pt-4">
+              <div className="text-xs font-medium text-muted-foreground">Папки с музыкой ({lp.folders.length})</div>
+              {lp.folders.length ? (
+                <div className="space-y-1.5">
+                  {lp.folders.map((dir) => (
+                    <div key={dir} className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-1.5 text-xs">
+                      <span className="truncate font-mono">{dir}</span>
+                      <Button variant="ghost" size="icon-xs" onClick={() => void handleRemoveFolder(dir)} disabled={folderBusy} aria-label="Убрать папку">
+                        <Trash2 className="size-3.5 text-muted-foreground" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">Папки ещё не добавлены — укажите путь ниже.</p>
+              )}
+              <form onSubmit={handleAddFolder} className="flex gap-2">
+                <Input
+                  value={newFolder}
+                  onChange={(e) => setNewFolder(e.target.value)}
+                  placeholder="/Users/name/Music или C:\Users\name\Music"
+                  className="h-8 flex-1 text-xs"
+                />
+                <Button type="submit" size="sm" variant="outline" disabled={folderBusy}>
+                  <FolderPlus className="size-3.5" /> Добавить
+                </Button>
+              </form>
+              {folderError && <p role="alert" className="text-xs text-destructive">{folderError}</p>}
+            </div>
+          ) : (
+            <div className="rounded-xl border bg-muted/40 p-3.5 text-xs leading-relaxed text-muted-foreground">
+              <div className="font-medium text-foreground">Запуск агента на Mac или Windows</div>
+              <pre className="mt-2 overflow-x-auto rounded-lg bg-background p-2.5 font-mono text-[11px] text-foreground">
+{`cd local-agent
+bun install
+bun run start --dir ~/Music`}
+              </pre>
+              <p className="mt-2">После запуска агент откроется на стандартном порте <code className="rounded bg-background px-1 py-0.5">127.0.0.1:4123</code>.</p>
+            </div>
+          )}
+        </DialogBody>
+        <DialogFooter>
+          <Button onClick={onClose}>Закрыть</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
 export function LocalPlayerPage() {
   const s = useSettings()
   const lp = useLocalPlayer()
   const marks = useMarks()
-  const signalName = useSyncExternalStore(subscribeSignal, getSignalName)
-  const [serverInput, setServerInput] = useState(s.localServerUrl)
-  const [tokenInput, setTokenInput] = useState(() => getLocalToken())
-  const [showSetup, setShowSetup] = useState(false)
-  const [newFolder, setNewFolder] = useState("")
-  const [folderError, setFolderError] = useState<string | null>(null)
-  const [folderBusy, setFolderBusy] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
   const [selectedFolder, setSelectedFolder] = useState("")
   const [selectedTags, setSelectedTags] = useState<string[]>([])
   const [q, setQ] = useState("")
   const [editing, setEditing] = useState<LocalTrack | null>(null)
   const [builtSig, setBuiltSig] = useState<string | null>(null)
-  const fileRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
 
-  // Автоподключение при первом входе в раздел
+  // По умолчанию сразу проверяем стандартный локалхост и порт
   useEffect(() => {
-    if (lp.connection === "disconnected") {
-      void localPlayer.connect()
-    }
+    if (lp.connection === "disconnected") void localPlayer.connect()
   }, [lp.connection])
 
   const folderNames = useMemo(
@@ -240,16 +309,13 @@ export function LocalPlayerPage() {
     if (syncUrl) replaceQuery({ bpm: intervalsToQuery(s.intervals) })
   }
 
-  // Как только подключились и получили треки — сразу собираем первую подборку
   useEffect(() => {
-    if (lp.connection === "connected" && builtSig == null) {
-      build(false)
-    }
+    if (lp.connection === "connected" && builtSig == null) build(false)
   }, [lp.connection, lp.tracks.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const dirty = builtSig != null && builtSig !== currentSig
   const active = lp.status !== "idle"
-  const cur = active ? localPlayer.getTrack(lp.queue[lp.qi]) : localPlayer.getTrack(lp.queue[lp.qi])
+  const cur = localPlayer.getTrack(lp.queue[lp.qi])
   const cover = localPlayer.coverUrl(cur)
   const remaining = s.timed && active ? Math.max(0, s.timedSec - lp.time) : null
 
@@ -262,6 +328,7 @@ export function LocalPlayerPage() {
     const last = st.intervals[st.intervals.length - 1] ?? { from: 100, to: 110 }
     return { intervals: [...st.intervals, { from: Math.max(bounds[0], last.from - 1), to: Math.min(bounds[1], last.to + 1) }] }
   })
+  const removeInterval = (i: number) => setSettings((st) => ({ intervals: st.intervals.filter((_, j) => j !== i) }))
 
   const query = useDeferredValue(q.trim().toLowerCase())
   const visible = useMemo(() => {
@@ -273,413 +340,222 @@ export function LocalPlayerPage() {
     })
   }, [lp.queue, query])
 
-  const handleConnect = async (e: React.FormEvent) => {
-    e.preventDefault()
-    const ok = await localPlayer.connect(serverInput, tokenInput)
-    if (ok) setBuiltSig(null)
-  }
+  const statusTone: StatusTone =
+    lp.connection === "connected" ? "ok" : lp.connection === "connecting" ? "loading" : "error"
 
-  const handleAddFolder = async (e: React.FormEvent) => {
-    e.preventDefault()
-    if (!newFolder.trim()) return
-    setFolderError(null)
-    setFolderBusy(true)
-    try {
-      await localPlayer.addFolder(newFolder)
-      setNewFolder("")
-      setBuiltSig(null)
-    } catch (err) {
-      setFolderError(err instanceof Error ? err.message : "Не удалось добавить папку.")
-    } finally {
-      setFolderBusy(false)
-    }
-  }
+  const statusLabel =
+    lp.connection === "connected"
+      ? `подключён · ${lp.tracks.length} треков`
+      : lp.connection === "connecting"
+        ? "поиск на localhost:4123…"
+        : "нет соединения"
 
-  const handleRemoveFolder = async (dir: string) => {
-    setFolderError(null)
-    setFolderBusy(true)
-    try {
-      await localPlayer.removeFolder(dir)
-      setBuiltSig(null)
-    } catch (err) {
-      setFolderError(err instanceof Error ? err.message : "Не удалось убрать папку.")
-    } finally {
-      setFolderBusy(false)
-    }
-  }
+  const statusBar = (
+    <ServiceStatusBar
+      actions={
+        <Button variant={lp.connection === "connected" ? "ghost" : "outline"} size="xs" onClick={() => setSettingsOpen(true)}>
+          <SlidersHorizontal className="size-3" />
+          {lp.connection === "connected" ? "Настройки" : "Подключить"}
+        </Button>
+      }
+    >
+      <span className="inline-flex items-center gap-2">
+        <StatusDot tone={statusTone} />
+        <span className="font-medium text-foreground">Локальный агент</span>
+        <span className="text-muted-foreground">{statusLabel}</span>
+      </span>
+    </ServiceStatusBar>
+  )
 
-  const expandedSetup = showSetup || lp.connection !== "connected"
-
-  return (
-    <div className="space-y-8">
-      {/* ---------- Панель подключения к локальному агенту ---------- */}
-      <section className="rounded-2xl border bg-card p-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            {lp.connection === "connected" && <CheckCircle2 className="size-4 shrink-0 text-emerald-600 dark:text-emerald-400" />}
-            {lp.connection === "connecting" && <Loader2 className="size-4 shrink-0 animate-spin text-muted-foreground" />}
-            {(lp.connection === "error" || lp.connection === "disconnected") && <CircleAlert className="size-4 shrink-0 text-muted-foreground" />}
-            <div className="min-w-0">
-              <div className="text-sm font-medium">
-                {lp.connection === "connected"
-                  ? `Локальный агент подключён · ${lp.tracks.length} треков`
-                  : lp.connection === "connecting"
-                    ? "Подключаемся к локальному агенту…"
-                    : "Локальный агент не подключён"}
-              </div>
-              <div className="truncate text-xs text-muted-foreground">
-                {lp.health ? `${s.localServerUrl} · ${lp.health.platform} · папок: ${lp.folders.length}` : s.localServerUrl}
-              </div>
-            </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            {lp.connection === "connected" && (
-              <Button variant="outline" size="sm" onClick={() => void localPlayer.rescan()} disabled={lp.rescanning}>
-                <RefreshCw className={cn("size-3.5", lp.rescanning && "animate-spin")} />
-                Пересканировать
-              </Button>
-            )}
-            <Button variant="ghost" size="sm" onClick={() => setShowSetup((v) => !v)}>
-              <FolderOpen className="size-3.5" />
-              {expandedSetup && lp.connection === "connected" ? "Скрыть настройки" : "Сервер и папки"}
+  const sidebar = (
+    <>
+      <NowPlayingCard
+        eyebrow="Локальный плеер"
+        remainingSec={remaining}
+        cover={cover}
+        title={cur?.title}
+        artist={cur?.artist}
+        bpmText={cur ? (cur.bpm != null ? `${cur.bpm} bpm` : "BPM не указан") : undefined}
+        emptySubtitle="Запустите агент на компьютере"
+        headerAction={
+          cur && (
+            <Button variant="ghost" size="icon-sm" onClick={() => setEditing(cur)} aria-label="Изменить метаданные" title="Изменить BPM и теги">
+              <Pencil className="size-3.5 text-muted-foreground" />
             </Button>
+          )
+        }
+        error={lp.playbackError}
+        time={lp.time}
+        duration={lp.duration}
+        seekable
+        onSeek={(sec) => localPlayer.seek(sec)}
+        timed={s.timed}
+        timedSec={s.timedSec}
+        onToggleTimed={() => setSettings({ timed: !s.timed })}
+        repeat={s.repeat}
+        onToggleRepeat={() => setSettings({ repeat: !s.repeat })}
+        paused={lp.paused}
+        disabled={!lp.queue.length}
+        onPrev={() => localPlayer.prev()}
+        onTogglePlay={() => localPlayer.togglePlay()}
+        onNext={() => localPlayer.next()}
+        extra={
+          <div className="mt-4 flex items-center gap-3">
+            <Volume2 className="size-4 shrink-0 text-muted-foreground" />
+            <Slider
+              aria-label="Громкость"
+              min={0}
+              max={100}
+              step={1}
+              value={[s.vol]}
+              onValueChange={(v) => localPlayer.setVolume((v as number[])[0])}
+              className="flex-1"
+            />
+            <span className="w-8 text-right text-xs text-muted-foreground tabular">{s.vol}%</span>
           </div>
-        </div>
+        }
+      />
 
-        {expandedSetup && (
-          <div className="mt-4 space-y-4 border-t pt-4">
-            <form onSubmit={handleConnect} className="flex flex-wrap items-end gap-3">
-              <div className="min-w-0 flex-1 basis-56 space-y-1">
-                <label className="text-xs text-muted-foreground">Адрес локального агента</label>
-                <Input value={serverInput} onChange={(e) => setServerInput(e.target.value)} placeholder="http://127.0.0.1:4123" />
-              </div>
-              <div className="w-full space-y-1 sm:w-48">
-                <label className="text-xs text-muted-foreground">Токен (если задан)</label>
-                <Input type="password" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} placeholder="необязательно" autoComplete="off" />
-              </div>
-              <Button type="submit" disabled={lp.connection === "connecting"}>Подключиться</Button>
-            </form>
-
-            {lp.connectionError && (
-              <p role="alert" className="text-xs text-destructive">{lp.connectionError}</p>
-            )}
-
-            {lp.connection === "connected" ? (
-              <div className="space-y-2.5">
-                <div className="text-xs font-medium text-muted-foreground">Папки с музыкой на компьютере</div>
-                {lp.folders.length ? (
-                  <div className="space-y-1.5">
-                    {lp.folders.map((dir) => (
-                      <div key={dir} className="flex items-center justify-between gap-2 rounded-lg border bg-muted/40 px-3 py-1.5 text-xs">
-                        <span className="truncate font-mono">{dir}</span>
-                        <Button variant="ghost" size="icon-xs" onClick={() => void handleRemoveFolder(dir)} disabled={folderBusy} aria-label="Убрать папку">
-                          <Trash2 className="size-3.5 text-muted-foreground" />
-                        </Button>
-                      </div>
-                    ))}
-                  </div>
-                ) : (
-                  <p className="text-xs text-muted-foreground">Папки ещё не добавлены — укажите путь ниже.</p>
-                )}
-                <form onSubmit={handleAddFolder} className="flex flex-wrap gap-2">
-                  <Input
-                    value={newFolder}
-                    onChange={(e) => setNewFolder(e.target.value)}
-                    placeholder="Например: /Users/name/Music или C:\Users\name\Music"
-                    className="h-8 flex-1 text-xs"
-                  />
-                  <Button type="submit" size="sm" variant="outline" disabled={folderBusy}>
-                    <FolderPlus className="size-3.5" /> Добавить папку
-                  </Button>
-                </form>
-                {folderError && <p role="alert" className="text-xs text-destructive">{folderError}</p>}
-              </div>
-            ) : (
-              <div className="rounded-xl border bg-muted/40 p-3.5 text-xs leading-relaxed text-muted-foreground">
-                <div className="font-medium text-foreground">Как запустить локальный агент (Bun + TypeScript)</div>
-                <p className="mt-1">Запустите на своём Mac или Windows из папки <code className="rounded bg-background px-1 py-0.5">local-agent</code> (или скомпилированный бинарник):</p>
-                <pre className="mt-2 overflow-x-auto rounded-lg bg-background p-2.5 font-mono text-[11px] text-foreground">
-{`cd local-agent
-bun install
-bun run start --dir ~/Music`}
-                </pre>
-                <p className="mt-2">Для сборки бинарников без установки Bun: <code className="rounded bg-background px-1 py-0.5">bun run build:mac-arm64</code> или <code className="rounded bg-background px-1 py-0.5">bun run build:win-x64</code>.</p>
-              </div>
-            )}
-          </div>
-        )}
-      </section>
-
-      {/* ---------- Основная сетка: плеер + настройки | подборка ---------- */}
-      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
-        <aside className="flex flex-col gap-6 self-start desk:sticky desk:top-16 desk:-mt-4 desk:max-h-[calc(100svh-5rem)] desk:pt-4 desk:pb-6">
-          <section className="rounded-2xl border bg-card p-6">
-            <div className="flex items-baseline justify-between">
-              <span className="text-[11px] font-medium tracking-[0.18em] text-muted-foreground uppercase">Локальный плеер</span>
-              {remaining != null && <span className="text-xs text-muted-foreground tabular">ещё {fmt(remaining)}</span>}
-            </div>
-
-            <div className="mt-3 flex min-h-[3.5rem] items-center gap-3">
-              {cover && <img src={cover} alt="" className="size-12 shrink-0 rounded-md object-cover" />}
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xl font-medium tracking-tight">{cur?.title || "—"}</div>
-                <div className="mt-0.5 flex items-center text-sm text-muted-foreground">
-                  {cur ? (
-                    <>
-                      {cur.artist && <span className="truncate">{cur.artist}</span>}
-                      <span className="shrink-0 whitespace-pre">
-                        {cur.artist ? " · " : ""}
-                        {cur.bpm != null ? `${cur.bpm} bpm` : "BPM не указан"}
-                      </span>
-                    </>
-                  ) : (
-                    "Подключите локальный агент"
-                  )}
-                </div>
-              </div>
-              {cur && (
-                <Button variant="ghost" size="icon-sm" onClick={() => setEditing(cur)} aria-label="Изменить метаданные" title="Изменить BPM и теги">
-                  <Pencil className="size-3.5 text-muted-foreground" />
-                </Button>
-              )}
-            </div>
-
-            {lp.playbackError && <p role="alert" className="mt-3 text-xs text-destructive">{lp.playbackError}</p>}
-
-            <div className="mt-5">
-              <Slider
-                aria-label="Позиция трека"
-                min={0}
-                max={lp.duration || 1}
-                step={0.1}
-                value={[lp.time]}
-                disabled={!lp.duration}
-                onValueChange={(v) => localPlayer.seek((v as number[])[0])}
-              />
-              <div className="mt-2 flex justify-between text-xs text-muted-foreground tabular">
-                <span>{fmt(lp.time)}</span>
-                <span>{fmt(lp.duration)}</span>
-              </div>
-            </div>
-
-            <div className="mt-4 flex items-center justify-between">
-              <Button
-                variant={s.timed ? "secondary" : "ghost"} size="sm" onClick={() => setSettings({ timed: !s.timed })}
-                aria-pressed={s.timed} title={s.timed ? `Режим ${s.timedSec} секунд включён` : `Включить режим ${s.timedSec} секунд`}
-                className={cn("tabular", s.timed ? "text-primary" : "text-muted-foreground")}
-              >
-                <Timer /> {s.timedSec}
-              </Button>
-              <div className="flex items-center gap-1">
-                <Button variant="ghost" size="icon" onClick={() => localPlayer.prev()} disabled={!lp.queue.length} aria-label="Предыдущий"><SkipBack /></Button>
-                <Button size="icon" className="size-12 rounded-full" onClick={() => localPlayer.togglePlay()} disabled={!lp.queue.length} aria-label="Играть / пауза">
-                  {lp.paused ? <Play className="size-5 translate-x-px" /> : <Pause className="size-5" />}
-                </Button>
-                <Button variant="ghost" size="icon" onClick={() => localPlayer.next()} disabled={!lp.queue.length} aria-label="Следующий"><SkipForward /></Button>
-              </div>
-              <Button
-                variant={s.repeat ? "secondary" : "ghost"} size="icon-sm" onClick={() => setSettings({ repeat: !s.repeat })}
-                aria-pressed={s.repeat} title="Повторять трек" aria-label="Повторять трек"
-                className={s.repeat ? "text-primary" : "text-muted-foreground"}
-              >
-                <Repeat1 />
-              </Button>
-            </div>
-
-            <div className="mt-4 flex items-center gap-3">
-              <Volume2 className="size-4 shrink-0 text-muted-foreground" />
-              <Slider
-                aria-label="Громкость"
-                min={0}
-                max={100}
-                step={1}
-                value={[s.vol]}
-                onValueChange={(v) => localPlayer.setVolume((v as number[])[0])}
-                className="flex-1"
-              />
-              <span className="w-8 text-right text-xs text-muted-foreground tabular">{s.vol}%</span>
-            </div>
-
-            <Separator className="my-5" />
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              Файлы стримятся напрямую с вашего устройства с поддержкой перемотки, громкости и плавного затухания.
-            </p>
-          </section>
-
-          <div className="shrink-0">
-            <Button size="lg" variant={dirty ? "default" : "outline"} onClick={() => build(true)} disabled={lp.connection !== "connected"} className="h-11 w-full">
-              Подобрать треки
-            </Button>
-            {dirty && <p className="mt-2 text-center text-xs text-muted-foreground">Настройки изменились — подберите треки заново</p>}
-          </div>
-
-          <div className="min-h-0 flex-1 [scrollbar-width:thin] desk:-mr-4 desk:overflow-y-auto desk:pr-4">
-            <div className="flex flex-col gap-8 border-t pt-6">
-              {folderNames.length > 1 && (
-                <section>
-                  <SectionTitle>Папка</SectionTitle>
-                  <select aria-label="Папка подборки" className={selectClass} value={selectedFolder} onChange={(e) => setSelectedFolder(e.target.value)}>
-                    <option value="">Все папки</option>
-                    {folderNames.map((f) => <option key={f} value={f}>{f}</option>)}
-                  </select>
-                </section>
-              )}
-
-              {!!availableTags.length && (
-                <section>
-                  <SectionTitle>Теги</SectionTitle>
-                  <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto">
-                    {availableTags.map((tag) => {
-                      const selected = selectedTags.some((t) => t.toLocaleLowerCase("ru") === tag.toLocaleLowerCase("ru"))
-                      return (
-                        <Button
-                          key={tag.toLocaleLowerCase("ru")}
-                          size="xs"
-                          variant={selected ? "secondary" : "outline"}
-                          aria-pressed={selected}
-                          onClick={() => setSelectedTags(selected ? selectedTags.filter((t) => t.toLocaleLowerCase("ru") !== tag.toLocaleLowerCase("ru")) : [...selectedTags, tag])}
-                        >
-                          {tag}
-                        </Button>
-                      )
-                    })}
-                  </div>
-                </section>
-              )}
-
-              <section>
-                <SectionTitle>Темп</SectionTitle>
-                <div className="space-y-5">
-                  {s.intervals.map((iv, i) => (
-                    <IntervalRow
-                      key={i}
-                      value={iv}
-                      bounds={bounds}
-                      onChange={(v) => setInterval_(i, v)}
-                      onRemove={s.intervals.length > 1 ? () => setSettings((st) => ({ intervals: st.intervals.filter((_, j) => j !== i) })) : undefined}
-                    />
-                  ))}
-                </div>
-                <Button variant="ghost" size="sm" onClick={addInterval} className="mt-3 -ml-2 text-muted-foreground">
-                  <Plus /> Добавить интервал
-                </Button>
-              </section>
-
-              <section>
-                <SectionTitle>Параметры</SectionTitle>
-                <div className="divide-y">
-                  <OptionRow title="Включать треки без BPM" hint="Показывать файлы, в тегах которых не указан темп." checked={s.localIncludeNoBpm} onChange={(v) => setSettings({ localIncludeNoBpm: v })} />
-                  <OptionRow title="Случайный порядок" checked={s.shuffle} onChange={(v) => setSettings({ shuffle: v })} />
-                  <OptionRow title="Плавное завершение" hint="Затухание перед концом трека или 90-секундной границей." checked={s.fadeOut} onChange={(v) => setSettings({ fadeOut: v })}>
-                    {s.fadeOut && (
-                      <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                        Затухание за
-                        <Input
-                          aria-label="Длительность затухания"
-                          type="number"
-                          min={1}
-                          max={30}
-                          value={s.fadeSec}
-                          onChange={(e) => {
-                            const value = Number(e.target.value)
-                            if (Number.isFinite(value) && value >= 1 && value <= 30) setSettings({ fadeSec: value })
-                          }}
-                          className="h-7 w-16"
-                        />
-                        сек.
-                      </label>
-                    )}
-                  </OptionRow>
-                  <OptionRow
-                    title="Bring the action"
-                    hint={signalName ? `Звучит при смене трека · ${signalName}` : "Звучит при смене трека"}
-                    checked={s.bta}
-                    onChange={(v) => setSettings({ bta: v })}
-                  >
-                    <div className="mt-1.5 flex gap-3 text-xs">
-                      <button className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={() => playSignal()}>Прослушать</button>
-                      <button className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={() => fileRef.current?.click()}>{signalName ? "Заменить звук" : "Свой звук"}</button>
-                      {signalName && <button className="text-muted-foreground underline-offset-4 hover:text-foreground hover:underline" onClick={() => setCustomSignal(null)}>Сбросить</button>}
-                      <input ref={fileRef} type="file" accept="audio/*" hidden onChange={(e) => { const f = e.target.files?.[0]; if (f) setCustomSignal(f); e.target.value = "" }} />
-                    </div>
-                  </OptionRow>
-                </div>
-              </section>
-            </div>
-          </div>
-        </aside>
-
-        {/* ---------- Правая колонка: локальная подборка ---------- */}
-        <section className="min-w-0">
-          <SectionTitle aside={lp.queue.length ? `${query ? `${visible.length} из ` : ""}${lp.queue.length}` : undefined}>Локальная подборка</SectionTitle>
-          {lp.connection !== "connected" && (
-            <p className="text-sm text-muted-foreground">Подключитесь к локальному агенту выше, чтобы увидеть треки с вашего устройства.</p>
-          )}
-          {lp.connection === "connected" && !lp.queue.length && (
-            <p className="text-sm text-muted-foreground">
-              {lp.tracks.length ? "Под эти интервалы BPM ничего не нашлось. Попробуйте расширить диапазон или включить треки без BPM." : "В выбранных папках пока не найдено аудиофайлов."}
-            </p>
-          )}
-          {lp.queue.length > 0 && (
-            <div className="relative mb-3">
-              <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Поиск по названию, артисту, папке, тегу" className="h-9 pl-9" />
-            </div>
-          )}
-          {query && !visible.length && <p className="text-sm text-muted-foreground">В подборке ничего не нашлось.</p>}
-          <div ref={listRef} className="-mx-3">
-            {visible.slice(0, 600).map(({ id, i }) => {
-              const t = localPlayer.getTrack(id)
-              if (!t) return null
-              const isCur = active && i === lp.qi
-              return (
-                <div
-                  key={id}
-                  role="button"
-                  tabIndex={0}
-                  data-current={isCur || undefined}
-                  onClick={() => localPlayer.playAt(i)}
-                  onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), localPlayer.playAt(i))}
-                  className={cn(
-                    "group flex w-full cursor-pointer items-center gap-2 rounded-lg py-1.5 pr-1.5 pl-3 text-left text-sm transition-colors outline-none hover:bg-muted/70 focus-visible:bg-muted/70 sm:gap-4",
-                    isCur && "bg-muted",
-                  )}
-                >
-                  <span className={cn("w-10 shrink-0 text-xs tabular sm:w-14", isCur ? "text-primary" : "text-muted-foreground")}>
-                    {t.bpm != null ? <>{t.bpm}<span className="hidden sm:inline"> bpm</span></> : "—"}
-                  </span>
-                  <span className={cn("min-w-0 flex-1 py-1", isCur ? "font-medium" : "text-foreground/85")}>
-                    <span className="hidden truncate sm:block">{localTrackLabel(t)}</span>
-                    <span className="block truncate sm:hidden">{t.title}</span>
-                    {t.artist && <span className="block truncate text-xs font-normal text-muted-foreground sm:hidden">{t.artist}</span>}
-                    {!!t.tags.length && (
-                      <span className="mt-0.5 flex flex-wrap gap-1">
-                        {t.tags.map((tag) => (
-                          <span key={tag} className="rounded bg-muted px-1.5 py-px text-[10px] font-normal text-muted-foreground">{tag}</span>
-                        ))}
-                      </span>
-                    )}
-                  </span>
-                  {isCur && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
-                  <button
-                    type="button"
-                    onClick={(e) => { e.stopPropagation(); setEditing(t) }}
-                    aria-label="Изменить BPM и теги"
-                    title="Изменить BPM и теги"
-                    className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground opacity-0 transition group-hover:opacity-100 pointer-coarse:opacity-100 hover:bg-background hover:text-foreground focus-visible:opacity-100"
-                  >
-                    <Pencil className="size-3.5" />
-                  </button>
-                  <LocalMarkButtons trackId={t.id} mark={marks[localMarkId(t.id)]} />
-                </div>
-              )
-            })}
-            {visible.length > 600 && <p className="px-3 py-2 text-xs text-muted-foreground">…и ещё {visible.length - 600}</p>}
-          </div>
-        </section>
+      <div className="shrink-0">
+        <Button size="lg" variant={dirty ? "default" : "outline"} onClick={() => build(true)} disabled={lp.connection !== "connected"} className="h-11 w-full">
+          Подобрать треки
+        </Button>
+        {dirty && <p className="mt-2 text-center text-xs text-muted-foreground">Настройки изменились — подберите треки заново</p>}
       </div>
 
+      <div className="min-h-0 flex-1 [scrollbar-width:thin] desk:-mr-4 desk:overflow-y-auto desk:pr-4">
+        <div className="flex flex-col gap-8 border-t pt-6">
+          {folderNames.length > 1 && (
+            <section>
+              <SectionTitle>Папка</SectionTitle>
+              <select aria-label="Папка подборки" className={selectClass} value={selectedFolder} onChange={(e) => setSelectedFolder(e.target.value)}>
+                <option value="">Все папки</option>
+                {folderNames.map((f) => <option key={f} value={f}>{f}</option>)}
+              </select>
+            </section>
+          )}
+
+          <TagFilterSection availableTags={availableTags} selectedTags={selectedTags} onChange={setSelectedTags} />
+
+          <BpmIntervalsSection
+            intervals={s.intervals}
+            bounds={bounds}
+            onChange={setInterval_}
+            onAdd={addInterval}
+            onRemove={removeInterval}
+          />
+
+          <section>
+            <SectionTitle>Параметры</SectionTitle>
+            <div className="divide-y">
+              <OptionRow title="Треки без BPM" hint="Включать файлы без указанного темпа" checked={s.localIncludeNoBpm} onChange={(v) => setSettings({ localIncludeNoBpm: v })} />
+              <OptionRow title="Случайный порядок" checked={s.shuffle} onChange={(v) => setSettings({ shuffle: v })} />
+              <OptionRow title="Плавное завершение" hint="Затухание к концу трека или 90-й секунде" checked={s.fadeOut} onChange={(v) => setSettings({ fadeOut: v })}>
+                {s.fadeOut && (
+                  <label className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                    Затухание за
+                    <Input
+                      aria-label="Длительность затухания"
+                      type="number"
+                      min={1}
+                      max={30}
+                      value={s.fadeSec}
+                      onChange={(e) => {
+                        const value = Number(e.target.value)
+                        if (Number.isFinite(value) && value >= 1 && value <= 30) setSettings({ fadeSec: value })
+                      }}
+                      className="h-7 w-16"
+                    />
+                    сек.
+                  </label>
+                )}
+              </OptionRow>
+              <BtaOptionRow checked={s.bta} onChange={(v) => setSettings({ bta: v })} />
+            </div>
+          </section>
+        </div>
+      </div>
+    </>
+  )
+
+  const content = (
+    <QueuePanel
+      title="Подборка"
+      aside={lp.queue.length ? `${query ? `${visible.length} из ` : ""}${lp.queue.length}` : undefined}
+      query={q}
+      onQueryChange={setQ}
+      searchPlaceholder="Поиск по названию, артисту, папке, тегу"
+      hasItems={lp.queue.length > 0}
+      listRef={listRef}
+      emptyState={
+        lp.connection !== "connected" ? (
+          <div className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
+            <p>Локальный агент не отвечает на стандартном порте <code className="rounded bg-muted px-1 py-0.5 text-xs">127.0.0.1:4123</code>.</p>
+            <Button variant="outline" size="sm" className="mt-3" onClick={() => setSettingsOpen(true)}>
+              Как запустить и подключить
+            </Button>
+          </div>
+        ) : !lp.queue.length ? (
+          <p className="text-sm text-muted-foreground">
+            {lp.tracks.length ? "Под эти интервалы ничего не нашлось." : "В выбранных папках пока нет аудиофайлов."}
+          </p>
+        ) : query && !visible.length ? (
+          <p className="text-sm text-muted-foreground">В подборке ничего не нашлось.</p>
+        ) : null
+      }
+    >
+      {visible.slice(0, 600).map(({ id, i }) => {
+        const t = localPlayer.getTrack(id)
+        if (!t) return null
+        const isCur = active && i === lp.qi
+        return (
+          <div
+            key={id}
+            role="button"
+            tabIndex={0}
+            data-current={isCur || undefined}
+            onClick={() => localPlayer.playAt(i)}
+            onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && (e.preventDefault(), localPlayer.playAt(i))}
+            className={cn(
+              "group flex w-full cursor-pointer items-center gap-3 rounded-lg py-2 pr-2 pl-3 text-left text-sm transition-colors outline-none hover:bg-muted/70 focus-visible:bg-muted/70",
+              isCur && "bg-muted",
+            )}
+          >
+            <span className={cn("w-11 shrink-0 text-xs tabular", isCur ? "font-medium text-primary" : "text-muted-foreground")}>
+              {t.bpm != null ? t.bpm : "—"}
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className={cn("block truncate", isCur ? "font-medium text-foreground" : "text-foreground/90")}>{t.title}</span>
+              <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="truncate">{t.artist || t.folder}</span>
+                {t.tags.slice(0, 2).map((tag) => (
+                  <span key={tag} className="shrink-0 rounded bg-muted px-1.5 py-px text-[10px]">{tag}</span>
+                ))}
+              </span>
+            </span>
+            {isCur && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); setEditing(t) }}
+              aria-label="Изменить BPM и теги"
+              title="Изменить BPM и теги"
+              className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground opacity-0 transition group-hover:opacity-100 pointer-coarse:opacity-100 hover:bg-background hover:text-foreground focus-visible:opacity-100"
+            >
+              <Pencil className="size-3.5" />
+            </button>
+            <LocalMarkButtons trackId={t.id} mark={marks[localMarkId(t.id)]} />
+          </div>
+        )
+      })}
+      {visible.length > 600 && <p className="px-3 py-2 text-xs text-muted-foreground">…и ещё {visible.length - 600}</p>}
+    </QueuePanel>
+  )
+
+  return (
+    <>
+      <PlayerLayout statusBar={statusBar} sidebar={sidebar} content={content} />
+      <LocalAgentDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} onLibraryChanged={() => setBuiltSig(null)} />
       {editing && <EditLocalTrackDialog track={editing} onClose={() => setEditing(null)} />}
-    </div>
+    </>
   )
 }
