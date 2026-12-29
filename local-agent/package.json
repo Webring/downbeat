@@ -1,20 +1,22 @@
 {
   "name": "hustle-local-agent",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "bun --watch src/index.ts",
-    "start": "bun run src/index.ts",
-    "test": "bun test",
-    "typecheck": "bunx tsc --noEmit",
-    "build:mac-arm64": "bun build --compile --target=bun-darwin-arm64 src/index.ts --outfile dist/hustle-local-agent-macos-arm64",
-    "build:mac-x64": "bun build --compile --target=bun-darwin-x64 src/index.ts --outfile dist/hustle-local-agent-macos-x64",
-    "build:win-x64": "bun build --compile --target=bun-windows-x64 src/index.ts --outfile dist/hustle-local-agent-windows-x64.exe",
-    "build:linux-x64": "bun build --compile --target=bun-linux-x64 src/index.ts --outfile dist/hustle-local-agent-linux-x64",
+    "build:gui": "bun run scripts/build-gui.ts",
+    "dev": "bun run build:gui && bun --watch src/index.ts --no-open",
+    "start": "bun run build:gui && bun run src/index.ts",
+    "test": "bun run build:gui && bun test",
+    "typecheck": "bun run build:gui && bunx tsc --noEmit",
+    "build:mac-arm64": "bun run build:gui && bun build --compile --target=bun-darwin-arm64 src/index.ts --outfile dist/hustle-local-agent-macos-arm64",
+    "build:mac-x64": "bun run build:gui && bun build --compile --target=bun-darwin-x64 src/index.ts --outfile dist/hustle-local-agent-macos-x64",
+    "build:win-x64": "bun run build:gui && bun build --compile --target=bun-windows-x64 src/index.ts --outfile dist/hustle-local-agent-windows-x64.exe",
+    "build:linux-x64": "bun run build:gui && bun build --compile --target=bun-linux-x64 src/index.ts --outfile dist/hustle-local-agent-linux-x64",
     "build:all": "bun run build:mac-arm64 && bun run build:mac-x64 && bun run build:win-x64 && bun run build:linux-x64"
   },
   "dependencies": {
+    "@hustle/shared": "workspace:*",
     "music-metadata": "^11.12.2"
   },
   "devDependencies": {

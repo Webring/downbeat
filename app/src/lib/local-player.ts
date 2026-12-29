@@ -1,39 +1,13 @@
 import { useSyncExternalStore } from "react"
+import { localTrackLabel, type LocalHealth, type LocalTrack } from "@hustle/shared/local"
 import { getSettings, setSettings, type Interval } from "./settings"
 import { fadeGain } from "./track-data"
+import { detectBpmFromBlob } from "./bpm-detect"
 import { playSignal, stopSignal } from "./signal"
 import { isDisliked } from "./marks"
 import { claimAudio, registerAudio } from "./focus"
 
-export type LocalTrack = {
-  id: string
-  title: string
-  artist: string
-  album: string
-  bpm: number | null
-  durationMs: number | null
-  hasCover: boolean
-  ext: string
-  size: number
-  mtimeMs: number
-  folder: string
-  relativePath: string
-  tags: string[]
-}
-
-export type LocalHealth = {
-  ok: true
-  name: string
-  version: string
-  platform: string
-  host: string
-  port: number
-  authRequired: boolean
-  folders: string[]
-  trackCount: number
-  scanning: boolean
-  scannedAt: number | null
-}
+export { localTrackLabel, type LocalHealth, type LocalTrack }
 
 type ConnectionStatus = "disconnected" | "connecting" | "connected" | "error"
 type PlaybackStatus = "idle" | "loading" | "playing" | "paused" | "changing"
@@ -44,6 +18,8 @@ export type LocalPlayerState = {
   connectionError: string | null
   authRequired: boolean
   rescanning: boolean
+  detectingId: string | null
+  batchBpm: { done: number; total: number } | null
   tracks: LocalTrack[]
   folders: string[]
   queue: string[]
@@ -85,11 +61,6 @@ export function localMarkId(trackId: string): string {
   return `local:${trackId}`
 }
 
-export function localTrackLabel(t?: LocalTrack): string {
-  if (!t) return ""
-  return t.artist ? `${t.artist} — ${t.title}` : t.title
-}
-
 function authHeaders(token: string): HeadersInit {
   return token ? { Authorization: `Bearer ${token}` } : {}
 }
@@ -100,6 +71,7 @@ class LocalPlayer {
   private gain: GainNode | null = null
   private gen = 0
   private pending: number | null = null
+  private cancelBatch = false
   private byId = new Map<string, LocalTrack>()
   private listeners = new Set<() => void>()
   private state: LocalPlayerState = {
@@ -108,6 +80,8 @@ class LocalPlayer {
     connectionError: null,
     authRequired: false,
     rescanning: false,
+    detectingId: null,
+    batchBpm: null,
     tracks: [],
     folders: [],
     queue: [],
@@ -221,7 +195,7 @@ class LocalPlayer {
       return true
     } catch (err) {
       const msg = err instanceof TypeError
-        ? `Не удалось подключиться к ${url}. Запустите Hustle Local Agent на компьютере.`
+        ? `Не удалось подключиться к ${url}. Запустите локальный агент на компьютере.`
         : err instanceof Error
           ? err.message
           : "Ошибка подключения к локальному агенту."
@@ -255,6 +229,17 @@ class LocalPlayer {
     } finally {
       this.emit({ rescanning: false })
     }
+  }
+
+  async pickFolder(): Promise<boolean> {
+    const url = normalizeServerUrl(getSettings().localServerUrl)
+    const token = getLocalToken()
+    const res = await fetch(`${url}/api/pick-folder`, { method: "POST", headers: authHeaders(token) })
+    const body = (await res.json()) as { cancelled?: boolean; error?: string }
+    if (!res.ok) throw new Error(body.error || "Не удалось открыть диалог выбора папки.")
+    if (body.cancelled) return false
+    await this.connect(url, token)
+    return true
   }
 
   async addFolder(path: string): Promise<void> {
@@ -296,6 +281,65 @@ class LocalPlayer {
     this.byId.set(id, body)
     this.emit({ tracks: this.state.tracks.map((t) => (t.id === id ? body : t)) })
     return body
+  }
+
+  // Загрузка локального трека как File для передачи в Репитер и Тренажёр
+  async fetchTrackFile(id: string): Promise<{ track: LocalTrack; file: File }> {
+    const url = normalizeServerUrl(getSettings().localServerUrl)
+    const token = getLocalToken()
+    let track = this.byId.get(id)
+    if (!track) {
+      const metaRes = await fetch(`${url}/api/tracks/${id}`, { headers: authHeaders(token) })
+      if (!metaRes.ok) throw new Error("Трек не найден в локальном агенте. Проверьте, что агент запущен.")
+      track = (await metaRes.json()) as LocalTrack
+      this.byId.set(track.id, track)
+    }
+    const audioRes = await fetch(this.audioUrl(id), { headers: authHeaders(token) })
+    if (!audioRes.ok) throw new Error(`Не удалось загрузить аудиофайл (HTTP ${audioRes.status}).`)
+    const blob = await audioRes.blob()
+    const baseName = localTrackLabel(track) || track.title || track.id
+    const safeName = baseName.replace(/[/\\:*?"<>|]/g, "_")
+    const fileName = track.ext ? `${safeName}.${track.ext}` : safeName
+    const file = new File([blob], fileName, { type: blob.type || "audio/mpeg", lastModified: track.mtimeMs })
+    return { track, file }
+  }
+
+  // Определение BPM трека через общий анализатор @hustle/shared/rhythm + сохранение в агенте
+  async detectAndSaveBpm(id: string): Promise<{ bpm: number; weak: boolean }> {
+    this.emit({ detectingId: id })
+    try {
+      const { file } = await this.fetchTrackFile(id)
+      const result = await detectBpmFromBlob(file)
+      await this.updateTrackMeta(id, { bpm: result.bpm })
+      return result
+    } finally {
+      if (this.state.detectingId === id) this.emit({ detectingId: null })
+    }
+  }
+
+  async detectMissingBpms(ids: string[]): Promise<void> {
+    if (!ids.length || this.state.batchBpm) return
+    this.cancelBatch = false
+    this.emit({ batchBpm: { done: 0, total: ids.length } })
+    let done = 0
+    try {
+      for (const id of ids) {
+        if (this.cancelBatch) break
+        try {
+          await this.detectAndSaveBpm(id)
+        } catch {
+          /* пропускаем нечитаемые файлы */
+        }
+        done++
+        this.emit({ batchBpm: { done, total: ids.length } })
+      }
+    } finally {
+      this.emit({ batchBpm: null, detectingId: null })
+    }
+  }
+
+  stopBatchBpm() {
+    this.cancelBatch = true
   }
 
   // ---------- воспроизведение ----------

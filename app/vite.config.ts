@@ -71,6 +71,7 @@ export default defineConfig(({ mode }) => {
       https,
       host: "0.0.0.0",
       allowedHosts: env.DEV_HOSTS ? env.DEV_HOSTS.split(",") : [],
+      fs: { allow: [path.resolve(import.meta.dirname, "..")] },
       // На сетевых дисках события об изменении файлов приходят не всегда,
       // и Tailwind отдаёт устаревший CSS. Опрос файлов надёжнее.
       watch: env.DEV_POLL ? { usePolling: true, interval: 300 } : undefined,
@@ -81,7 +82,11 @@ export default defineConfig(({ mode }) => {
       ...(single ? [viteSingleFile({ removeViteModuleLoader: true })] : [spaRoutesPlugin(), localDownloadsDevPlugin()]),
     ],
     resolve: {
-      alias: { "@": path.resolve(import.meta.dirname, "./src") },
+      alias: {
+        "@": path.resolve(import.meta.dirname, "./src"),
+        "@hustle/shared/rhythm": path.resolve(import.meta.dirname, "../packages/shared/src/rhythm.ts"),
+        "@hustle/shared/local": path.resolve(import.meta.dirname, "../packages/shared/src/local.ts"),
+      },
       dedupe: ["react", "react-dom"],
     },
     // Зависимости собираем заранее: иначе Vite пересобирает их на лету, и после

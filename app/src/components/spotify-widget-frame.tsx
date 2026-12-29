@@ -1,7 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react"
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
+import { Music2, X } from "lucide-react"
 import { spotifyWidget } from "@/lib/spotify-widget"
+import { useSpotifyIssue } from "@/lib/spotify-status"
 import { usePlayer } from "@/lib/player"
 import { useTracks } from "@/lib/tracks"
+import { useSettings } from "@/lib/settings"
 import { usePage } from "@/lib/nav"
 import { cn } from "@/lib/utils"
 
@@ -31,21 +34,30 @@ export function SpotifyWidgetSlot({ className }: { className?: string }) {
 }
 
 // Единый контейнер встроенного плеера Spotify на всё приложение.
-// Инициализируется лениво при запуске трека Spotify или при проверке доступности сервисов.
+// Работает по тем же 4 режимам (Меню палитры → «Плеер стриминга»), что и виджет Яндекс Музыки:
+//   float  — окно в углу;
+//   embed  — внутри карточки плеера (на странице «Треки» — в углу);
+//   button — плеер скрыт, в углу кнопка «Spotify» для быстрого доступа;
+//   hidden — скрыт полностью (при блокировке автозапуска временно показывается, чтобы можно было нажать ▶).
 export function SpotifyWidgetDock() {
+  const { ymView } = useSettings()
   const p = usePlayer()
   const { byId } = useTracks()
+  const issue = useSpotifyIssue()
   const currentSlot = useSlot()
   const page = usePage()
   const hostRef = useRef<HTMLDivElement>(null)
   const dockRef = useRef<HTMLElement>(null)
+  const [peekFor, setPeekFor] = useState<string | null>(null)
 
   const activeId = p.previewId ?? (p.status !== "idle" ? p.queue[p.qi] : null)
   const curTrack = activeId ? byId.get(activeId) : undefined
   const isSpotifyActive = curTrack?.source === "spotify"
-  const offPage = page !== "streaming" && page !== "tracks"
-  const visible = !offPage && isSpotifyActive
-  const target = visible ? currentSlot : null
+  const offPage = (page !== "streaming" && page !== "tracks") || !isSpotifyActive
+  const concealed = ymView === "button" || ymView === "hidden"
+  const peek = peekFor === ymView || issue === "stuck"
+  const hidden = offPage || (concealed && !peek)
+  const target = ymView === "embed" && isSpotifyActive ? currentSlot : null
 
   useEffect(() => {
     const host = hostRef.current
@@ -80,18 +92,33 @@ export function SpotifyWidgetDock() {
   }, [target])
 
   return (
-    <aside
-      ref={dockRef}
-      aria-hidden={!visible}
-      className={cn(
-        "fixed z-30 overflow-hidden bg-card",
-        target
-          ? "rounded-xl border"
-          : "right-4 bottom-4 w-[min(360px,calc(100vw-2rem))] rounded-xl border shadow-lg",
-        !visible && "pointer-events-none opacity-0",
+    <>
+      <aside
+        ref={dockRef}
+        aria-hidden={hidden}
+        className={cn(
+          "fixed z-30 overflow-hidden bg-card",
+          target
+            ? "rounded-xl border"
+            : "right-4 bottom-4 w-[min(360px,calc(100vw-2rem))] rounded-xl border shadow-lg",
+          hidden && "pointer-events-none opacity-0",
+          concealed && "bottom-16",
+        )}
+      >
+        <div ref={hostRef} className="h-[152px] w-full" />
+      </aside>
+
+      {ymView === "button" && !offPage && (
+        <button
+          type="button"
+          onClick={() => setPeekFor(peekFor === ymView ? null : ymView)}
+          title={peek ? "Скрыть плеер Spotify" : "Показать плеер Spotify (вход в аккаунт, управление)"}
+          className="fixed right-4 bottom-4 z-30 flex h-9 items-center gap-2 rounded-full border bg-card/90 px-3.5 text-xs text-muted-foreground shadow-sm backdrop-blur transition-colors hover:text-foreground"
+        >
+          {peek ? <X className="size-3.5" /> : <Music2 className="size-3.5" />}
+          Spotify
+        </button>
       )}
-    >
-      <div ref={hostRef} className="h-[152px] w-full" />
-    </aside>
+    </>
   )
 }

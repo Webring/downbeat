@@ -186,7 +186,7 @@ export function PlayerPage() {
         onNext={() => player.next()}
         extra={
           <>
-            {spotify && <SpotifyWidgetSlot className="mt-5" />}
+            {s.ymView === "embed" && spotify && <SpotifyWidgetSlot className="mt-5" />}
             {s.ymView === "embed" && !direct && !spotify && <YmWidgetSlot className="mt-5" />}
           </>
         }

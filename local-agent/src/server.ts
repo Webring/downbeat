@@ -1,14 +1,18 @@
 import { audioMimeType, readCoverArt } from "./metadata"
 import { LibraryScanner, stripPrivate } from "./scanner"
+import { renderGuiHtml } from "./gui"
+import { GUI_CLIENT_JS } from "./gui-bundle.generated"
+import { pickFolderNative } from "./picker"
 import type { HealthResponse, TrackOverride } from "./types"
 
-const VERSION = "1.0.0"
+const VERSION = "1.1.0"
 
 export type ServerOptions = {
   host: string
   port: number
   token?: string
   scanner: LibraryScanner
+  onShutdown?: () => void
 }
 
 function corsHeaders(req: Request): Headers {
@@ -57,13 +61,13 @@ function parseRange(rangeHeader: string, size: number): { start: number; end: nu
 }
 
 export function startAgentServer(options: ServerOptions) {
-  const { host, port, token, scanner } = options
+  const { host, port, token, scanner, onShutdown } = options
   const coverCache = new Map<string, { data: Uint8Array; format: string } | null>()
 
-  const server = Bun.serve({
+  const server: ReturnType<typeof Bun.serve> = Bun.serve({
     hostname: host,
     port,
-    async fetch(req) {
+    async fetch(req): Promise<Response> {
       const url = new URL(req.url)
       const path = url.pathname
 
@@ -72,15 +76,15 @@ export function startAgentServer(options: ServerOptions) {
       }
 
       if (path === "/" && req.method === "GET") {
-        const html = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><title>Hustle Local Agent</title>
-<style>body{font-family:system-ui,-apple-system,sans-serif;max-width:540px;margin:48px auto;padding:0 20px;line-height:1.6;color:#222}code{background:#f2f2f2;padding:2px 6px;border-radius:4px}</style></head>
-<body><h1>Hustle Local Agent</h1>
-<p>Сервер локальной музыки работает на <code>http://${host}:${port}</code>.</p>
-<p>Найдено треков: <strong>${scanner.tracks.length}</strong> · Папок: <strong>${scanner.folders.length}</strong></p>
-<p>Откройте раздел <strong>«Локальный плеер»</strong> в Hustle Player и укажите адрес <code>http://127.0.0.1:${port}</code>.</p></body></html>`
         const h = corsHeaders(req)
         h.set("Content-Type", "text/html; charset=utf-8")
-        return new Response(html, { headers: h })
+        return new Response(renderGuiHtml(host, server.port ?? port), { headers: h })
+      }
+
+      if (path === "/gui.js" && req.method === "GET") {
+        const h = corsHeaders(req)
+        h.set("Content-Type", "application/javascript; charset=utf-8")
+        return new Response(GUI_CLIENT_JS, { headers: h })
       }
 
       if (path === "/api/health" && req.method === "GET") {
@@ -132,6 +136,25 @@ export function startAgentServer(options: ServerOptions) {
         coverCache.clear()
         await scanner.scan()
         return jsonResponse(req, { trackCount: scanner.tracks.length, scannedAt: scanner.scannedAt })
+      }
+
+      if (path === "/api/pick-folder" && req.method === "POST") {
+        try {
+          const picked = await pickFolderNative()
+          if (!picked) return jsonResponse(req, { cancelled: true })
+          const res = await scanner.addFolder(picked)
+          return jsonResponse(req, { path: picked, ...res })
+        } catch (err) {
+          return jsonResponse(req, { error: err instanceof Error ? err.message : "Не удалось выбрать папку." }, 400)
+        }
+      }
+
+      if (path === "/api/shutdown" && req.method === "POST") {
+        if (onShutdown) {
+          setTimeout(() => onShutdown(), 150)
+          return jsonResponse(req, { ok: true })
+        }
+        return jsonResponse(req, { error: "Остановка недоступна в этом режиме." }, 400)
       }
 
       if (path === "/api/folders") {

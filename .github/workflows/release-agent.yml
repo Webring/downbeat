@@ -30,9 +30,6 @@ jobs:
             target: bun-linux-x64
             artifact: hustle-local-agent-linux-x64
     runs-on: ${{ matrix.os }}
-    defaults:
-      run:
-        working-directory: local-agent
     steps:
       - uses: actions/checkout@v7
 
@@ -40,10 +37,10 @@ jobs:
         with:
           bun-version: latest
 
-      - run: bun install --frozen-lockfile
-      - run: bun test
-      - run: bun run typecheck
-      - run: bun build --compile --target=${{ matrix.target }} src/index.ts --outfile dist/${{ matrix.artifact }}
+      - run: bun install
+      - run: bun run --cwd local-agent test
+      - run: bun run --cwd local-agent typecheck
+      - run: bun run --cwd local-agent build:gui && bun build --compile --target=${{ matrix.target }} local-agent/src/index.ts --outfile local-agent/dist/${{ matrix.artifact }}
 
       - uses: actions/upload-artifact@v4
         with:

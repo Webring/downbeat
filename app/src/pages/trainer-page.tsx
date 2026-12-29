@@ -1,8 +1,11 @@
 import { memo, useEffect, useMemo, useRef, useState } from "react"
-import { AudioLines, ChevronLeft, ChevronRight, Crosshair, Eye, EyeOff, LoaderCircle, Pause, Play, RotateCcw, Upload, X } from "lucide-react"
+import { AudioLines, Check, ChevronLeft, ChevronRight, Crosshair, Eye, EyeOff, HardDrive, LoaderCircle, Pause, Play, RotateCcw, Save, Upload, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
+import { LocalTrackPickerDialog } from "@/components/local-track-picker"
 import { claimAudio, registerAudio } from "@/lib/focus"
+import { localPlayer } from "@/lib/local-player"
+import { replaceQuery } from "@/lib/nav"
 import { position, sampleRate, squares, tapError, type Grid, type Rhythm } from "@/lib/rhythm"
 import RhythmWorker from "@/lib/rhythm.worker?worker&inline"
 import { useSettings } from "@/lib/settings"
@@ -16,15 +19,42 @@ function clock(time: number) {
 export function TrainerPage({ active }: { active: boolean }) {
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File>()
+  const [localTrackId, setLocalTrackId] = useState<string | null>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [loadingLocal, setLoadingLocal] = useState(false)
   const [track, setTrack] = useState<Rhythm>()
   const [error, setError] = useState("")
   const [dragging, setDragging] = useState(false)
 
-  function select(next?: File) {
+  function select(next?: File, fromLocalId: string | null = null) {
     setTrack(undefined)
     setError("")
+    setLocalTrackId(fromLocalId)
     setFile(next)
   }
+
+  // Если пришли из локального плеера по /trainer?localTrack=<id>, сразу подгружаем файл с устройства
+  useEffect(() => {
+    if (!active) return
+    const trackId = new URLSearchParams(location.search).get("localTrack")
+    if (!trackId) return
+    let cancelled = false
+    setLoadingLocal(true)
+    setError("")
+    void localPlayer.fetchTrackFile(trackId)
+      .then(({ track: meta, file: loaded }) => {
+        if (cancelled) return
+        replaceQuery({ localTrack: null })
+        select(loaded, meta.id)
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Не удалось загрузить трек с устройства.")
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingLocal(false)
+      })
+    return () => { cancelled = true }
+  }, [active])
 
   useEffect(() => {
     if (!file) return
@@ -69,11 +99,17 @@ export function TrainerPage({ active }: { active: boolean }) {
       }} />
       <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-medium tracking-tight">Тренажёр ритма</h1>
-        {file && <div className="flex gap-1">
+        {file && <div className="flex flex-wrap gap-1">
+          <Button size="sm" variant="outline" onClick={() => setPickerOpen(true)}><HardDrive /> С устройства</Button>
           <Button size="sm" variant="outline" onClick={() => input.current?.click()}><Upload /> Другой файл</Button>
           <Button size="icon-sm" variant="ghost" aria-label="Убрать файл" onClick={() => select()}><X /></Button>
         </div>}
       </div>
+      {loadingLocal && (
+        <div className="mb-4 flex items-center gap-2 rounded-xl border p-4 text-sm text-muted-foreground" role="status">
+          <LoaderCircle className="size-4 animate-spin" /> Загружаем трек с устройства…
+        </div>
+      )}
       {!file ? (
         <div className={cn("rounded-2xl border border-dashed px-5 py-12 text-center sm:py-16", dragging && "border-primary bg-muted")}
           onDragOver={e => { e.preventDefault(); setDragging(true) }}
@@ -88,11 +124,15 @@ export function TrainerPage({ active }: { active: boolean }) {
           <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-muted-foreground">
             Следите за четырьмя восьмёрками в своём треке. Затем скройте счёт и попробуйте поймать «раз» на слух.
           </p>
-          <Button className="mt-6" size="lg" onClick={() => input.current?.click()}><Upload /> Загрузить трек</Button>
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            <Button size="lg" onClick={() => input.current?.click()}><Upload /> Загрузить трек</Button>
+            <Button size="lg" variant="outline" onClick={() => setPickerOpen(true)}><HardDrive /> Найти на устройстве</Button>
+          </div>
+          {error && <p className="mt-3 text-sm text-destructive" role="alert">{error}</p>}
           <p className="mt-3 text-xs text-muted-foreground">Можно перетащить файл сюда. Анализ идёт в браузере.</p>
         </div>
       ) : track ? (
-        <Session file={file} track={track} active={active} />
+        <Session file={file} track={track} active={active} localTrackId={localTrackId} />
       ) : (
         <div className="rounded-2xl border p-8 text-center text-sm" role="status">
           <p className="truncate">{file.name}</p>
@@ -103,6 +143,11 @@ export function TrainerPage({ active }: { active: boolean }) {
       <p className="mt-5 text-xs leading-relaxed text-muted-foreground">
         Расчёт для ровного темпа и размера 4/4. В квадрате 32 счёта. Вступления, лишние такты и смена темпа могут сдвинуть разметку.
       </p>
+      <LocalTrackPickerDialog
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        onPick={(meta, loaded) => select(loaded, meta.id)}
+      />
     </div>
   )
 }
@@ -119,7 +164,7 @@ const Waveform = memo(function Waveform({ track }: { track: Rhythm }) {
   )
 })
 
-function Session({ file, track, active }: { file: File; track: Rhythm; active: boolean }) {
+function Session({ file, track, active, localTrackId }: { file: File; track: Rhythm; active: boolean; localTrackId: string | null }) {
   const audio = useRef<HTMLAudioElement>(null)
   const [playing, setPlaying] = useState(false)
   const [error, setError] = useState(false)
@@ -127,6 +172,8 @@ function Session({ file, track, active }: { file: File; track: Rhythm; active: b
   const [grid, setGrid] = useState(track.grid)
   const [blind, setBlind] = useState(false)
   const [feedback, setFeedback] = useState("")
+  const [savedBpm, setSavedBpm] = useState<number | null>(null)
+  const [savingBpm, setSavingBpm] = useState(false)
   const { vol } = useSettings()
   const marks = useMemo(() => squares(track, grid), [track, grid])
   const beat = 60 / grid.bpm
@@ -179,9 +226,30 @@ function Session({ file, track, active }: { file: File; track: Rhythm; active: b
       <audio ref={audio} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)}
         onTimeUpdate={e => setTime(e.currentTarget.currentTime)} onError={() => setError(true)} />
       <section className="rounded-2xl border bg-card p-4 sm:p-7">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="truncate font-medium" title={file.name}>{file.name}</h2>
-          <span className="shrink-0 rounded-full bg-muted px-3 py-1 text-xs font-medium tabular">{grid.bpm} BPM</span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="min-w-0 flex-1 truncate font-medium" title={file.name}>{file.name}</h2>
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="rounded-full bg-muted px-3 py-1 text-xs font-medium tabular">{grid.bpm} BPM</span>
+            {localTrackId && (
+              <Button
+                size="xs"
+                variant="outline"
+                disabled={savingBpm}
+                onClick={async () => {
+                  const rounded = Math.round(grid.bpm * 10) / 10
+                  setSavingBpm(true)
+                  try {
+                    await localPlayer.updateTrackMeta(localTrackId, { bpm: rounded })
+                    setSavedBpm(rounded)
+                  } finally {
+                    setSavingBpm(false)
+                  }
+                }}
+              >
+                {savedBpm === Math.round(grid.bpm * 10) / 10 ? <><Check className="size-3" /> Запомнен</> : <><Save className="size-3" /> Запомнить BPM</>}
+              </Button>
+            )}
+          </div>
         </div>
         {track.weak && grid === track.grid && <p role="status" className="mt-3 text-sm">Пульс неясен. Поставили 110 BPM для примера. Укажите темп и начало квадрата в настройках сетки.</p>}
         <div className="my-5 flex flex-wrap items-center justify-between gap-2">

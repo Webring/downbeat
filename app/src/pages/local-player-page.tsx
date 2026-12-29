@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react"
-import { Download, FolderPlus, Pencil, RefreshCw, SlidersHorizontal, ThumbsDown, ThumbsUp, Trash2, Volume2 } from "lucide-react"
+import { Activity, Download, FolderOpen, FolderPlus, Gauge, Loader2, Pencil, RefreshCw, Repeat, SlidersHorizontal, ThumbsDown, ThumbsUp, Trash2, Volume2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Slider } from "@/components/ui/slider"
 import { Input } from "@/components/ui/input"
@@ -15,7 +15,7 @@ import {
   type LocalTrack,
 } from "@/lib/local-player"
 import { intervalsToQuery, setSettings, useSettings, type Interval } from "@/lib/settings"
-import { replaceQuery } from "@/lib/nav"
+import { navigate, replaceQuery } from "@/lib/nav"
 import { normalizeTags } from "@/lib/track-data"
 import { toggleMark, useMarks, type Mark } from "@/lib/marks"
 
@@ -249,11 +249,33 @@ function LocalAgentDialog({ open, onClose, onLibraryChanged }: {
               ) : (
                 <p className="text-xs text-muted-foreground">Папки ещё не добавлены — укажите путь ниже.</p>
               )}
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  disabled={folderBusy}
+                  onClick={async () => {
+                    setFolderError(null)
+                    setFolderBusy(true)
+                    try {
+                      const picked = await localPlayer.pickFolder()
+                      if (picked) onLibraryChanged()
+                    } catch (err) {
+                      setFolderError(err instanceof Error ? err.message : "Не удалось открыть выбор папки.")
+                    } finally {
+                      setFolderBusy(false)
+                    }
+                  }}
+                >
+                  <FolderOpen className="size-3.5" /> Выбрать папку…
+                </Button>
+              </div>
               <form onSubmit={handleAddFolder} className="flex gap-2">
                 <Input
                   value={newFolder}
                   onChange={(e) => setNewFolder(e.target.value)}
-                  placeholder="/Users/name/Music или C:\Users\name\Music"
+                  placeholder="Или вставьте путь: /Users/name/Music"
                   className="h-8 flex-1 text-xs"
                 />
                 <Button type="submit" size="sm" variant="outline" disabled={folderBusy}>
@@ -370,6 +392,7 @@ export function LocalPlayerPage() {
   const removeInterval = (i: number) => setSettings((st) => ({ intervals: st.intervals.filter((_, j) => j !== i) }))
 
   const query = useDeferredValue(q.trim().toLowerCase())
+  const missingBpmIds = useMemo(() => lp.tracks.filter((t) => t.bpm == null).map((t) => t.id), [lp.tracks])
   const visible = useMemo(() => {
     const all = lp.queue.map((id, i) => ({ id, i }))
     if (!query) return all
@@ -418,9 +441,39 @@ export function LocalPlayerPage() {
         emptySubtitle="Запустите агент на компьютере"
         headerAction={
           cur && (
-            <Button variant="ghost" size="icon-sm" onClick={() => setEditing(cur)} aria-label="Изменить метаданные" title="Изменить BPM и теги">
-              <Pencil className="size-3.5 text-muted-foreground" />
-            </Button>
+            <div className="flex shrink-0 items-center gap-0.5">
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                disabled={lp.detectingId != null || lp.batchBpm != null}
+                onClick={() => void localPlayer.detectAndSaveBpm(cur.id)}
+                aria-label="Определить BPM"
+                title="Определить и запомнить BPM"
+              >
+                {lp.detectingId === cur.id ? <Loader2 className="size-3.5 animate-spin text-primary" /> : <Gauge className="size-3.5 text-muted-foreground" />}
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => navigate("repeater", { localTrack: cur.id })}
+                aria-label="Открыть в репитере"
+                title="Отправить в репитер"
+              >
+                <Repeat className="size-3.5 text-muted-foreground" />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => navigate("trainer", { localTrack: cur.id })}
+                aria-label="Открыть в тренажёре"
+                title="Отправить в тренажёр ритма"
+              >
+                <Activity className="size-3.5 text-muted-foreground" />
+              </Button>
+              <Button variant="ghost" size="icon-sm" onClick={() => setEditing(cur)} aria-label="Изменить метаданные" title="Изменить BPM и теги">
+                <Pencil className="size-3.5 text-muted-foreground" />
+              </Button>
+            </div>
           )
         }
         error={lp.playbackError}
@@ -520,7 +573,30 @@ export function LocalPlayerPage() {
   const content = (
     <QueuePanel
       title="Подборка"
-      aside={lp.queue.length ? `${query ? `${visible.length} из ` : ""}${lp.queue.length}` : undefined}
+      aside={
+        <div className="flex items-center gap-3">
+          {lp.connection === "connected" && (lp.batchBpm || missingBpmIds.length > 0) && (
+            <button
+              type="button"
+              onClick={() => (lp.batchBpm ? localPlayer.stopBatchBpm() : void localPlayer.detectMissingBpms(missingBpmIds))}
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+            >
+              {lp.batchBpm ? (
+                <>
+                  <Loader2 className="size-3 animate-spin" />
+                  Остановить ({lp.batchBpm.done}/{lp.batchBpm.total})
+                </>
+              ) : (
+                <>
+                  <Gauge className="size-3" />
+                  Определить BPM ({missingBpmIds.length})
+                </>
+              )}
+            </button>
+          )}
+          {lp.queue.length > 0 && <span>{query ? `${visible.length} из ` : ""}{lp.queue.length}</span>}
+        </div>
+      }
       query={q}
       onQueryChange={setQ}
       searchPlaceholder="Поиск по названию, артисту, папке, тегу"
@@ -573,6 +649,37 @@ export function LocalPlayerPage() {
               </span>
             </span>
             {isCur && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
+            <button
+              type="button"
+              disabled={lp.detectingId != null || lp.batchBpm != null}
+              onClick={(e) => { e.stopPropagation(); void localPlayer.detectAndSaveBpm(t.id) }}
+              aria-label="Определить BPM"
+              title="Определить и запомнить BPM"
+              className={cn(
+                "flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition hover:bg-background hover:text-foreground focus-visible:opacity-100 disabled:opacity-40",
+                lp.detectingId === t.id ? "opacity-100 text-primary" : "opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100",
+              )}
+            >
+              {lp.detectingId === t.id ? <Loader2 className="size-3.5 animate-spin" /> : <Gauge className="size-3.5" />}
+            </button>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); navigate("repeater", { localTrack: t.id }) }}
+              aria-label="Отправить в репитер"
+              title="Отправить в репитер"
+              className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground opacity-0 transition group-hover:opacity-100 pointer-coarse:opacity-100 hover:bg-background hover:text-foreground focus-visible:opacity-100"
+            >
+              <Repeat className="size-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={(e) => { e.stopPropagation(); navigate("trainer", { localTrack: t.id }) }}
+              aria-label="Отправить в тренажёр"
+              title="Отправить в тренажёр ритма"
+              className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground opacity-0 transition group-hover:opacity-100 pointer-coarse:opacity-100 hover:bg-background hover:text-foreground focus-visible:opacity-100"
+            >
+              <Activity className="size-3.5" />
+            </button>
             <button
               type="button"
               onClick={(e) => { e.stopPropagation(); setEditing(t) }}

@@ -89,7 +89,7 @@ export function ThemeMenu() {
         </DropdownMenuGroup>
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
-          <DropdownMenuLabel>Виджет Яндекса</DropdownMenuLabel>
+          <DropdownMenuLabel>Плеер стриминга</DropdownMenuLabel>
           {YM_VIEWS.map((id) => (
             <DropdownMenuItem key={id} onClick={() => setSettings({ ymView: id })} closeOnClick={false}>
               {YM_VIEW_LABELS[id]}
