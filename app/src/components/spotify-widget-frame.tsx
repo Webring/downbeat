@@ -47,7 +47,7 @@ export function SpotifyWidgetDock() {
   const activeId = p.previewId ?? (p.status !== "idle" ? p.queue[p.qi] : null)
   const curTrack = activeId ? byId.get(activeId) : undefined
   const isSpotifyActive = curTrack?.source === "spotify"
-  const offPage = page === "repeater" || page === "trainer"
+  const offPage = page !== "streaming" && page !== "tracks"
   const visible = !offPage && isSpotifyActive
   const target = visible ? currentSlot : null
 

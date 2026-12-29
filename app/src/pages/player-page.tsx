@@ -14,7 +14,8 @@ import { SPOTIFY_ORIGIN } from "@/lib/spotify-widget"
 import { useMarks } from "@/lib/marks"
 import { cn } from "@/lib/utils"
 import { buildQueue, player, usePlayer } from "@/lib/player"
-import { intervalsToHash, setSettings, useSettings, type Interval } from "@/lib/settings"
+import { intervalsToQuery, setSettings, useSettings, type Interval } from "@/lib/settings"
+import { replaceQuery } from "@/lib/nav"
 import { coverUrl, trackLabel, useTracks } from "@/lib/tracks"
 import { normalizeTags, type Track, type TrackSource } from "@/lib/track-data"
 import { selectClass } from "@/components/track-dialog"
@@ -117,7 +118,7 @@ export function PlayerPage() {
     player.setQueue(buildQueue(tracks, s.intervals, s.shuffle, s.trackSource, s.tags))
     lastBuilt = currentSignature
     setBuilt(lastBuilt)
-    history.replaceState(null, "", intervalsToHash(s.intervals))
+    replaceQuery({ bpm: intervalsToQuery(s.intervals) })
   }
   // как на сайте: список виден сразу
   useEffect(() => {

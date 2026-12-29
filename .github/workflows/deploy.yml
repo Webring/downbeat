@@ -33,6 +33,8 @@ jobs:
       - run: npm run lint
       - run: npm test
       - run: npm run build
+        env:
+          VITE_BASE: /hustle-music/
 
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'

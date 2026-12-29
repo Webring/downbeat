@@ -84,7 +84,7 @@ export function YmWidgetDock() {
   const [peekFor, setPeekFor] = useState<string | null>(null) // открыт ли скрытый виджет; сбрасывается при смене режима
   const peek = peekFor === ymView
   const page = usePage()
-  const offPage = page === "repeater" || page === "trainer" || isSpotifyActive
+  const offPage = (page !== "streaming" && page !== "tracks") || isSpotifyActive
   const concealed = ymView === "button" || ymView === "hidden"
   const hidden = offPage || (concealed && !peek)
 

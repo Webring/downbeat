@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react"
 import type { TrackSource } from "./track-data"
+import { formatBpmIntervalsParam, parseBpmIntervalsParam } from "./route-utils"
 
 export type Interval = { from: number; to: number }
 
@@ -16,13 +17,14 @@ export type Settings = {
   fadeOut: boolean
   fadeSec: number
   ymView: YmView // как показывать виджет Яндекс Музыки
+  localServerUrl: string // адрес локального агента Bun+TS
+  localIncludeNoBpm: boolean // включать локальные треки без тега BPM
 }
 
 // float — окно в углу, embed — внутри карточки плеера,
 // button — виджет скрыт, в углу кнопка «Яндекс Музыка»; hidden — скрыт полностью
 export const YM_VIEWS = ["float", "embed", "button", "hidden"] as const
 export type YmView = (typeof YM_VIEWS)[number]
-
 
 const DEFAULTS: Settings = {
   intervals: [{ from: 92, to: 118 }],
@@ -37,20 +39,22 @@ const DEFAULTS: Settings = {
   fadeOut: true,
   fadeSec: 5,
   ymView: "button",
+  localServerUrl: "http://127.0.0.1:4123",
+  localIncludeNoBpm: true,
 }
 
 const KEY = "hustle-player:settings"
 
-// Интервалы в адресе: #bpm=92-118,91-119 — ссылкой можно поделиться подборкой
-function intervalsFromHash(): Interval[] | null {
-  const m = location.hash.match(/^#bpm=(\d+-\d+(?:,\d+-\d+)*)$/)
-  if (!m) return null
-  return m[1].split(",").map((pair) => {
-    const [a, b] = pair.split("-").map(Number)
-    return { from: Math.min(a, b), to: Math.max(a, b) }
-  })
+// Интервалы в query-параметре: ?bpm=92-118,91-119 — ссылкой можно поделиться подборкой
+function intervalsFromUrl(): Interval[] | null {
+  if (typeof location === "undefined") return null
+  const fromQuery = parseBpmIntervalsParam(new URLSearchParams(location.search).get("bpm"))
+  if (fromQuery?.length) return fromQuery
+  const legacyHash = location.hash.match(/^#bpm=(\d+-\d+(?:,\d+-\d+)*)$/)
+  return legacyHash ? parseBpmIntervalsParam(legacyHash[1]) : null
 }
-export const intervalsToHash = (list: Interval[]) => "#bpm=" + list.map((i) => `${i.from}-${i.to}`).join(",")
+
+export const intervalsToQuery = (list: Interval[]) => formatBpmIntervalsParam(list)
 
 function load(): Settings {
   let saved: Partial<Settings> = {}
@@ -64,8 +68,18 @@ function load(): Settings {
   if (!["all", "yandex", "spotify", "audio", "custom"].includes(s.trackSource)) s.trackSource = "all"
   if (!Array.isArray(s.tags) || !s.tags.every((tag) => typeof tag === "string")) s.tags = []
   if (!Number.isFinite(s.fadeSec) || s.fadeSec < 1 || s.fadeSec > 30) s.fadeSec = 5
-  const fromHash = intervalsFromHash()
-  if (fromHash?.length) s.intervals = fromHash
+  if (typeof s.localServerUrl !== "string" || !s.localServerUrl.trim()) s.localServerUrl = DEFAULTS.localServerUrl
+  if (typeof s.localIncludeNoBpm !== "boolean") s.localIncludeNoBpm = DEFAULTS.localIncludeNoBpm
+
+  if (typeof location !== "undefined") {
+    const serverParam = new URLSearchParams(location.search).get("server")
+    if (serverParam && /^https?:\/\//i.test(serverParam.trim())) {
+      s.localServerUrl = serverParam.trim().replace(/\/+$/, "")
+    }
+  }
+
+  const fromUrl = intervalsFromUrl()
+  if (fromUrl?.length) s.intervals = fromUrl
   return s
 }
 
