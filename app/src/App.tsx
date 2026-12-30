@@ -37,7 +37,7 @@ export default function App() {
   }, [])
 
   return (
-    <div className="min-h-svh">
+    <div className="flex min-h-svh flex-col">
       <header className="sticky top-0 z-40 border-b border-border/60 bg-background/80 backdrop-blur-md">
         <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-3 sm:gap-8 sm:px-6">
           <nav className="flex h-full min-w-0 items-stretch gap-3 overflow-x-auto [scrollbar-width:none] sm:gap-6">
@@ -73,7 +73,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className={cn("mx-auto max-w-6xl px-6 py-12", compactPadding && "max-sm:px-4 max-sm:py-8")}>
+      <main className={cn("mx-auto w-full max-w-6xl flex-1 px-6 py-12", compactPadding && "max-sm:px-4 max-sm:py-8")}>
         {page === "home" && <HomePage />}
         {page === "local" && <LocalPlayerPage />}
         {page === "streaming" && <PlayerPage />}
@@ -83,7 +83,7 @@ export default function App() {
       </main>
 
       {/* Отступы — чтобы окно виджета или кнопка в углу не закрывали текст */}
-      <footer className="border-t border-border/60">
+      <footer className="mt-auto border-t border-border/60">
         <div
           className={cn(
             "mx-auto max-w-6xl px-6 pt-8 pb-12 text-xs leading-relaxed text-muted-foreground",
