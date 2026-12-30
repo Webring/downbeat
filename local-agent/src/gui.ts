@@ -6,7 +6,7 @@ export function renderGuiHtml(host: string, port: number): string {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>Hustle Local Agent</title>
+<title>Downbeat Deck</title>
 <style>
   :root { color-scheme: light dark; --bg:#fafafa; --card:#fff; --fg:#18181b; --muted:#71717a; --border:#e4e4e7; --accent:#18181b; --accent-fg:#fff; }
   @media (prefers-color-scheme: dark) {
@@ -55,11 +55,11 @@ export function renderGuiHtml(host: string, port: number): string {
 <main class="wrap">
   <header>
     <div>
-      <h1>Hustle Local Agent</h1>
+      <h1>Downbeat Deck</h1>
       <div class="muted">http://${host}:${port} · <span id="stats">Загрузка…</span></div>
     </div>
     <div class="row">
-      <a class="btn primary" href="https://webring.github.io/hustle-music/local" target="_blank" rel="noreferrer">Открыть Hustle Player</a>
+      <a class="btn primary" href="https://webring.github.io/hustle-music/local" target="_blank" rel="noreferrer">Открыть Downbeat Player</a>
       <button class="btn" id="rescan">Пересканировать</button>
       <button class="btn danger" id="shutdown">Остановить</button>
     </div>
@@ -70,7 +70,7 @@ export function renderGuiHtml(host: string, port: number): string {
   <section id="auth-gate" class="card hidden">
     <h2>Требуется токен доступа</h2>
     <p class="muted" style="margin: 0 0 12px;">
-      Этот агент защищён токеном. Нажмите на иконку Hustle Local Agent в трее и выберите «Скопировать токен доступа» или откройте панель управления из меню трея.
+      Downbeat Deck защищён токеном. Нажмите на иконку Downbeat Deck в трее и выберите «Скопировать токен доступа» или откройте панель управления из меню трея.
     </p>
     <form id="auth-form" class="row">
       <input id="auth-token-input" class="mono" type="password" placeholder="Вставьте токен доступа" style="flex: 1; min-width: 220px;" autocomplete="off" />
@@ -108,7 +108,7 @@ export function renderGuiHtml(host: string, port: number): string {
           <button type="button" class="btn danger" id="token-disable">Отключить</button>
         </div>
         <p id="token-hint" class="muted" style="margin: 8px 0 0; font-size: 12px;">
-          Вставьте этот токен в Hustle Player → «Локальный плеер» → «Настройки». Токен также можно скопировать из меню иконки в трее.
+          Вставьте этот токен в Downbeat Player → «Локальный» → «Настройки». Токен также можно скопировать из меню иконки в трее.
         </p>
       </div>
     </section>

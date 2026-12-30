@@ -1,7 +1,7 @@
 import Cocoa
 
 // Нативный агент для верхнего menu bar macOS (LSUIElement = true: без окна Terminal и без иконки в Dock).
-// Запускает рядом лежащий бинарник hustle-local-agent-core и управляет им через HTTP API.
+// Запускает рядом лежащий бинарник downbeat-deck-core и управляет им через HTTP API.
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
@@ -26,14 +26,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return env
         }
         let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        guard let cfgUrl = appSupport?.appendingPathComponent("hustle-local-agent/config.json"),
-              let data = try? Data(contentsOf: cfgUrl),
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let token = json["token"] as? String,
-              !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            return nil
+        let candidates = ["downbeat-deck/config.json", "hustle-local-agent/config.json"]
+        for rel in candidates {
+            if let cfgUrl = appSupport?.appendingPathComponent(rel),
+               let data = try? Data(contentsOf: cfgUrl),
+               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+               let token = json["token"] as? String,
+               !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return token.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
         }
-        return token.trimmingCharacters(in: .whitespacesAndNewlines)
+        return nil
     }
 
     private func guiUrl(hash: String = "") -> URL? {
@@ -47,24 +50,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setupStatusBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         if let button = statusItem.button {
-            if let img = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: "Hustle Local Agent") {
+            if let img = NSImage(systemSymbolName: "play.circle.fill", accessibilityDescription: "Downbeat Deck") {
                 img.isTemplate = true
                 button.image = img
             } else {
                 button.title = "▶"
             }
-            button.toolTip = "Hustle Local Agent"
+            button.toolTip = "Downbeat Deck"
         }
 
         let menu = NSMenu()
         menu.delegate = self
 
-        statusTitleItem = NSMenuItem(title: "Hustle Local Agent", action: nil, keyEquivalent: "")
+        statusTitleItem = NSMenuItem(title: "Downbeat Deck", action: nil, keyEquivalent: "")
         statusTitleItem.isEnabled = false
         menu.addItem(statusTitleItem)
         menu.addItem(NSMenuItem.separator())
 
-        let openPlayerItem = NSMenuItem(title: "Открыть Hustle Player", action: #selector(openPlayer), keyEquivalent: "")
+        let openPlayerItem = NSMenuItem(title: "Открыть Downbeat Player", action: #selector(openPlayer), keyEquivalent: "")
         openPlayerItem.target = self
         menu.addItem(openPlayerItem)
 
@@ -104,7 +107,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func startCoreAgent() {
         guard let execDir = Bundle.main.executableURL?.deletingLastPathComponent() else { return }
-        let coreUrl = execDir.appendingPathComponent("hustle-local-agent-core")
+        let coreUrl = execDir.appendingPathComponent("downbeat-deck-core")
         let proc = Process()
         proc.executableURL = coreUrl
         proc.arguments = ["--no-open", "--no-tray", "--port", port]
@@ -120,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             coreProcess = proc
         } catch {
             let alert = NSAlert()
-            alert.messageText = "Не удалось запустить Hustle Local Agent"
+            alert.messageText = "Не удалось запустить Downbeat Deck"
             alert.informativeText = error.localizedDescription
             alert.runModal()
             NSApplication.shared.terminate(nil)
@@ -142,7 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                   let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
                   let count = json["trackCount"] as? Int else { return }
             DispatchQueue.main.async {
-                self.statusTitleItem.title = "Hustle Local Agent · \(count) треков"
+                self.statusTitleItem.title = "Downbeat Deck · \(count) треков"
             }
         }.resume()
     }

@@ -107,7 +107,7 @@ export function startAgentServer(options: ServerOptions) {
       if (path === "/api/health" && req.method === "GET") {
         const body: HealthResponse = {
           ok: true,
-          name: "hustle-local-agent",
+          name: "downbeat-deck",
           version: VERSION,
           platform: process.platform,
           host,

@@ -41,10 +41,10 @@ function parseArgs(argv: string[]) {
 const args = parseArgs(process.argv.slice(2))
 
 if (args.help) {
-  console.log(`Hustle Local Agent — локальный сервер музыки для Hustle Player (macOS / Windows / Linux)
+  console.log(`Downbeat Deck — локальный сервер музыки для Downbeat Player (macOS / Windows / Linux)
 
 Использование:
-  hustle-local-agent [опции]
+  downbeat-deck [опции]
 
 Опции:
   --dir <путь>       Папка с музыкой (можно указать несколько раз)
@@ -135,7 +135,7 @@ process.on("SIGINT", shutdown)
 process.on("SIGTERM", shutdown)
 
 console.log("")
-console.log(`Hustle Local Agent работает: ${buildGuiUrl()}`)
+console.log(`Downbeat Deck работает: ${buildGuiUrl()}`)
 console.log(`Папки (${scanner.folders.length}): ${scanner.folders.length ? scanner.folders.join(", ") : "не выбраны — выберите в окне управления"}`)
 console.log(`Найдено треков: ${tracks.length}`)
 if (getActiveToken()) console.log("Авторизация по токену: включена")

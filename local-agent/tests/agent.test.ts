@@ -89,7 +89,7 @@ describe("local-agent HTTP API", () => {
     expect(res.headers.get("access-control-allow-private-network")).toBe("true")
     const body = (await res.json()) as { ok: boolean; trackCount: number; name: string }
     expect(body.ok).toBe(true)
-    expect(body.name).toBe("hustle-local-agent")
+    expect(body.name).toBe("downbeat-deck")
     expect(body.trackCount).toBe(2)
   })
 
@@ -160,7 +160,7 @@ describe("local-agent HTTP API", () => {
     const html = await fetch(`${baseUrl}/`)
     expect(html.status).toBe(200)
     const htmlText = await html.text()
-    expect(htmlText).toContain("Hustle Local Agent")
+    expect(htmlText).toContain("Downbeat Deck")
     expect(htmlText).toContain("Доступ по токену")
 
     const js = await fetch(`${baseUrl}/gui.js`)

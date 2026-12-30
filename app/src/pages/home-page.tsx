@@ -68,7 +68,7 @@ export function HomePage() {
     fetch(`${normalizeServerUrl(localServerUrl)}/api/health`, { signal: controller.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((data: { ok?: boolean; name?: string; trackCount?: number } | null) => {
-        if (data?.ok && data.name === "hustle-local-agent") {
+        if (data?.ok && (data.name === "downbeat-deck" || data.name === "hustle-local-agent")) {
           setAgentStatus({ ok: true, trackCount: data.trackCount ?? 0 })
         }
       })
@@ -83,10 +83,10 @@ export function HomePage() {
   return (
     <div className="space-y-12">
       <section className="max-w-2xl">
-        <p className="text-[11px] font-medium tracking-[0.18em] text-muted-foreground uppercase">Hustle Player</p>
+        <p className="text-[11px] font-medium tracking-[0.18em] text-muted-foreground uppercase">Downbeat Player</p>
         <h1 className="mt-3 text-3xl font-medium tracking-tight sm:text-4xl">Тренировочный плеер для хастла</h1>
         <p className="mt-3 text-base leading-relaxed text-muted-foreground">
-          Выберите источник музыки или инструмент: локальная коллекция с вашего компьютера, стриминги, репитер
+          Выберите источник музыки или инструмент: локальная коллекция через Downbeat Deck, стриминги, репитер
           фрагментов или тренажёр квадратов.
         </p>
       </section>
@@ -98,8 +98,8 @@ export function HomePage() {
             to="local"
             icon={HardDrive}
             title="Управление локальным плеером"
-            description="Музыка напрямую с вашего Mac или Windows. Перемотка, громкость, плавное затухание, 90 секунд, обложки и редактирование BPM."
-            badge={agentStatus?.ok ? `Подключено · ${agentStatus.trackCount} треков` : "Mac / Windows"}
+            description="Музыка напрямую с вашего Mac или Windows через Downbeat Deck. Перемотка, громкость, плавное затухание, 90 секунд, обложки и BPM."
+            badge={agentStatus?.ok ? `Downbeat Deck · ${agentStatus.trackCount} треков` : "Downbeat Deck"}
             badgeActive={agentStatus?.ok}
           />
           <MenuCard

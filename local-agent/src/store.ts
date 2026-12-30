@@ -4,15 +4,17 @@ import { join, resolve } from "node:path"
 import type { AgentConfig, CachedTrackMeta, TrackOverride } from "./types"
 
 export function defaultDataDir(): string {
-  if (process.platform === "win32") {
-    const base = process.env.APPDATA || join(homedir(), "AppData", "Roaming")
-    return join(base, "hustle-local-agent")
-  }
-  if (process.platform === "darwin") {
-    return join(homedir(), "Library", "Application Support", "hustle-local-agent")
-  }
-  const base = process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
-  return join(base, "hustle-local-agent")
+  const base =
+    process.platform === "win32"
+      ? process.env.APPDATA || join(homedir(), "AppData", "Roaming")
+      : process.platform === "darwin"
+        ? join(homedir(), "Library", "Application Support")
+        : process.env.XDG_CONFIG_HOME || join(homedir(), ".config")
+  const primary = join(base, "downbeat-deck")
+  const legacy = join(base, "hustle-local-agent")
+  // Если у пользователя уже есть данные от старого имени — не теряем папки и BPM
+  if (!existsSync(primary) && existsSync(legacy)) return legacy
+  return primary
 }
 
 export function defaultMusicFolders(): string[] {

@@ -49,7 +49,7 @@ export default function App() {
                 page === "home" ? "text-foreground" : "text-foreground/70 hover:text-foreground",
               )}
             >
-              <span className="sr-only min-[520px]:not-sr-only">Hustle&nbsp;</span><span className="text-primary">Player</span>
+              <span className="text-primary">Downbeat</span><span className="sr-only min-[520px]:not-sr-only">&nbsp;Player</span>
               <span className={cn("absolute inset-x-0 -bottom-px h-px bg-foreground transition-opacity", page === "home" ? "opacity-100" : "opacity-0")} />
             </a>
             {PAGES.map((p) => (
@@ -91,7 +91,7 @@ export default function App() {
             cornerButton && "pb-20",
           )}
         >
-          Hustle Player — независимый проект и не имеет никакого отношения к ООО «Яндекс» и Spotify. Для раздела
+          Downbeat Player — независимый проект и не имеет никакого отношения к ООО «Яндекс» и Spotify. Для раздела
           стримингов используются официальные встраиваемые плееры Яндекс Музыки и Spotify; права на музыку принадлежат
           правообладателям.
         </div>

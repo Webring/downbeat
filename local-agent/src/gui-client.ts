@@ -148,7 +148,7 @@ function renderTokenSection() {
     disableBtn.disabled = info.lockedByCli
     hint.textContent = info.lockedByCli
       ? "Токен задан параметром запуска --token. Чтобы изменить или отключить его, перезапустите агент без --token."
-      : "Вставьте этот токен в Hustle Player → «Локальный плеер» → «Настройки». Токен также можно скопировать из меню иконки в трее."
+      : "Вставьте этот токен в Downbeat Player → «Локальный» → «Настройки». Токен также можно скопировать из меню иконки в трее."
   } else {
     badge.textContent = "Выключен"
     badge.className = "badge"
@@ -332,9 +332,9 @@ $<HTMLButtonElement>("rescan").addEventListener("click", async () => {
 })
 
 $<HTMLButtonElement>("shutdown").addEventListener("click", async () => {
-  if (!confirm("Остановить локальный сервер Hustle Local Agent?")) return
+  if (!confirm("Остановить Downbeat Deck?")) return
   await fetch("/api/shutdown", { method: "POST", headers: headers() }).catch(() => {})
-  document.body.innerHTML = '<main class="wrap"><h1>Агент остановлен</h1><p class="muted">Эту вкладку можно закрыть.</p></main>'
+  document.body.innerHTML = '<main class="wrap"><h1>Downbeat Deck остановлен</h1><p class="muted">Эту вкладку можно закрыть.</p></main>'
 })
 
 $<HTMLInputElement>("search").addEventListener("input", (e) => {

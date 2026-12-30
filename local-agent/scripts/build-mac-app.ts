@@ -12,10 +12,10 @@ const swiftTarget = arch === "x64" ? "x86_64-apple-macos13.0" : "arm64-apple-mac
 
 const root = resolve(import.meta.dirname, "..")
 const distDir = resolve(root, "dist")
-const appDir = resolve(distDir, "Hustle Local Agent.app")
+const appDir = resolve(distDir, "Downbeat Deck.app")
 const contentsDir = resolve(appDir, "Contents")
 const macosDir = resolve(contentsDir, "MacOS")
-const zipPath = resolve(distDir, `hustle-local-agent-macos-${arch}.app.zip`)
+const zipPath = resolve(distDir, `downbeat-deck-macos-${arch}.app.zip`)
 
 function run(cmd: string[], cwd = root) {
   const proc = Bun.spawnSync(cmd, { cwd, stdout: "inherit", stderr: "inherit" })
@@ -34,7 +34,7 @@ run([
   "bun", "build", "--compile",
   `--target=${bunTarget}`,
   "src/index.ts",
-  "--outfile", resolve(macosDir, "hustle-local-agent-core"),
+  "--outfile", resolve(macosDir, "downbeat-deck-core"),
 ])
 
 // 2. Нативный menu bar wrapper на Swift (AppKit NSStatusBar)
@@ -43,7 +43,7 @@ run([
   "-target", swiftTarget,
   "-framework", "Cocoa",
   "macos/tray.swift",
-  "-o", resolve(macosDir, "HustleLocalAgent"),
+  "-o", resolve(macosDir, "DownbeatDeck"),
 ])
 
 // 3. Info.plist с LSUIElement = true (только иконка в menu bar, без окна Terminal и без Dock)
@@ -52,17 +52,17 @@ const plist = `<?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0">
 <dict>
   <key>CFBundleName</key>
-  <string>Hustle Local Agent</string>
+  <string>Downbeat Deck</string>
   <key>CFBundleDisplayName</key>
-  <string>Hustle Local Agent</string>
+  <string>Downbeat Deck</string>
   <key>CFBundleIdentifier</key>
-  <string>io.github.webring.hustle-local-agent</string>
+  <string>io.github.webring.downbeat-deck</string>
   <key>CFBundleVersion</key>
   <string>1.2.0</string>
   <key>CFBundleShortVersionString</key>
   <string>1.2.0</string>
   <key>CFBundleExecutable</key>
-  <string>HustleLocalAgent</string>
+  <string>DownbeatDeck</string>
   <key>CFBundlePackageType</key>
   <string>APPL</string>
   <key>LSMinimumSystemVersion</key>

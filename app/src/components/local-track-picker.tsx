@@ -51,7 +51,7 @@ export function LocalTrackPickerDialog({ open, onClose, onPick }: {
         <DialogHeader>
           <DialogTitle>Найти трек на устройстве</DialogTitle>
           <DialogDescription>
-            Выберите файл из подключённого локального агента — он сразу откроется для работы.
+            Выберите файл из подключённого Downbeat Deck — он сразу откроется для работы.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-3">
@@ -59,9 +59,9 @@ export function LocalTrackPickerDialog({ open, onClose, onPick }: {
             <div className="rounded-xl border border-dashed p-5 text-center text-xs leading-relaxed text-muted-foreground">
               <HardDrive className="mx-auto size-6 text-muted-foreground" />
               <p className="mt-2.5 text-sm font-medium text-foreground">
-                {lp.connection === "connecting" ? "Ищем локальный агент…" : "Локальный агент не подключён"}
+                {lp.connection === "connecting" ? "Ищем Downbeat Deck…" : "Downbeat Deck не подключён"}
               </p>
-              <p className="mt-1">Запустите агент на компьютере — после этого все ваши треки появятся здесь.</p>
+              <p className="mt-1">Запустите Downbeat Deck на компьютере — после этого все ваши треки появятся здесь.</p>
               <div className="mt-4 flex flex-wrap justify-center gap-2">
                 <Button size="sm" variant="outline" onClick={() => void localPlayer.connect()} disabled={lp.connection === "connecting"}>
                   <RefreshCw className={lp.connection === "connecting" ? "size-3.5 animate-spin" : "size-3.5"} />

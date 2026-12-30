@@ -1,12 +1,12 @@
-# Hustle YMPlayer
+# Downbeat Player
 
 **English** · [Русский](README.ru.md)
 
-A practice player for hustle dancers. It picks tracks by tempo (BPM) and plays them through the **Yandex Music** widget, **Spotify Embed (iframe)**, or direct audio URLs. It is a static web app: no backend, no accounts, nothing to host except files.
+A practice player and musicality toolkit for hustle dancers (**Downbeat Player** + **Downbeat Deck**). Play your local music library directly from macOS/Windows via Downbeat Deck, or stream through **Yandex Music**, **Spotify**, and direct audio URLs. Includes a section repeater (`.repmus`) and a browser-side rhythm & phrase trainer.
 
 **Live demo:** https://webring.github.io/hustle-music/
 
-> Hustle YMPlayer is an independent project and is not affiliated with Yandex. Audio and playback rights stay on the Yandex Music side; the app only selects tracks and controls the official widget.
+> Downbeat Player is an independent project and is not affiliated with Yandex or Spotify. Audio and playback rights stay on the respective streaming platforms.
 
 ## Features
 

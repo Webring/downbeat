@@ -32,10 +32,10 @@ function detectOs(): DesktopOs {
 }
 
 const DOWNLOADS: Array<{ id: string; os: DesktopOs; label: string; asset: string; devAsset: string }> = [
-  { id: "mac-arm64", os: "mac", label: "macOS (Apple Silicon)", asset: "hustle-local-agent-macos-arm64.app.zip", devAsset: "hustle-local-agent-macos-arm64" },
-  { id: "mac-x64", os: "mac", label: "macOS (Intel)", asset: "hustle-local-agent-macos-x64.app.zip", devAsset: "hustle-local-agent-macos-x64" },
-  { id: "win-x64", os: "win", label: "Windows (.exe)", asset: "hustle-local-agent-windows-x64.exe", devAsset: "hustle-local-agent-windows-x64.exe" },
-  { id: "linux-x64", os: "linux", label: "Linux", asset: "hustle-local-agent-linux-x64", devAsset: "hustle-local-agent-linux-x64" },
+  { id: "mac-arm64", os: "mac", label: "macOS (Apple Silicon)", asset: "downbeat-deck-macos-arm64.app.zip", devAsset: "downbeat-deck-macos-arm64" },
+  { id: "mac-x64", os: "mac", label: "macOS (Intel)", asset: "downbeat-deck-macos-x64.app.zip", devAsset: "downbeat-deck-macos-x64" },
+  { id: "win-x64", os: "win", label: "Windows (.exe)", asset: "downbeat-deck-windows-x64.exe", devAsset: "downbeat-deck-windows-x64.exe" },
+  { id: "linux-x64", os: "linux", label: "Linux", asset: "downbeat-deck-linux-x64", devAsset: "downbeat-deck-linux-x64" },
 ]
 
 function LocalMarkButtons({ trackId, mark }: { trackId: string; mark?: Mark }) {
@@ -196,9 +196,9 @@ function LocalAgentDialog({ open, onClose, onLibraryChanged }: {
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Подключение локального агента</DialogTitle>
+          <DialogTitle>Подключение Downbeat Deck</DialogTitle>
           <DialogDescription>
-            По умолчанию плеер ищет агент на <code className="rounded bg-muted px-1 py-0.5 text-xs">127.0.0.1:4123</code>.
+            По умолчанию плеер ищет Downbeat Deck на <code className="rounded bg-muted px-1 py-0.5 text-xs">127.0.0.1:4123</code>.
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="space-y-5">
@@ -239,13 +239,13 @@ function LocalAgentDialog({ open, onClose, onLibraryChanged }: {
                   type="password"
                   value={tokenInput}
                   onChange={(e) => setTokenInput(e.target.value)}
-                  placeholder="Вставьте токен из панели агента или трея"
+                  placeholder="Вставьте токен из панели Downbeat Deck или трея"
                   autoComplete="off"
                 />
                 <p className="text-[11px] leading-relaxed text-muted-foreground">
                   Создать или скопировать токен можно в{" "}
                   <a href={`${agentPanelUrl}/#token`} target="_blank" rel="noreferrer" className="underline underline-offset-4 hover:text-foreground">
-                    панели агента
+                    панели Downbeat Deck
                   </a>{" "}
                   или через иконку в трее → «Скопировать токен доступа».
                 </p>
@@ -282,7 +282,7 @@ function LocalAgentDialog({ open, onClose, onLibraryChanged }: {
                     className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
                   >
                     <ExternalLink className="size-3.5" />
-                    Панель агента
+                    Панель Deck
                   </a>
                 </>
               )}
@@ -343,7 +343,7 @@ function LocalAgentDialog({ open, onClose, onLibraryChanged }: {
             </div>
           ) : (
             <div className="space-y-3 rounded-xl border bg-muted/40 p-4 text-xs leading-relaxed text-muted-foreground">
-              <div className="text-sm font-medium text-foreground">Скачайте и запустите приложение</div>
+              <div className="text-sm font-medium text-foreground">Скачайте и запустите Downbeat Deck</div>
               <p>Работает тихо в трее (menu bar на macOS / трей на Windows) без открытого терминала и без установки дополнительных программ.</p>
               <div className="flex flex-wrap gap-2 pt-0.5">
                 {[...DOWNLOADS]
@@ -480,7 +480,7 @@ export function LocalPlayerPage() {
     >
       <span className="inline-flex items-center gap-2">
         <StatusDot tone={statusTone} />
-        <span className="font-medium text-foreground">Локальный агент</span>
+        <span className="font-medium text-foreground">Downbeat Deck</span>
         <span className="text-muted-foreground">{statusLabel}</span>
       </span>
     </ServiceStatusBar>
@@ -495,7 +495,7 @@ export function LocalPlayerPage() {
         title={cur?.title}
         artist={cur?.artist}
         bpmText={cur ? (cur.bpm != null ? `${cur.bpm} bpm` : "BPM не указан") : undefined}
-        emptySubtitle="Запустите агент на компьютере"
+        emptySubtitle="Запустите Downbeat Deck на компьютере"
         headerAction={
           cur && (
             <div className="flex shrink-0 items-center gap-0.5">
@@ -662,7 +662,7 @@ export function LocalPlayerPage() {
       emptyState={
         lp.connection !== "connected" ? (
           <div className="rounded-xl border border-dashed p-6 text-sm text-muted-foreground">
-            <p>Локальный агент не отвечает на стандартном порте <code className="rounded bg-muted px-1 py-0.5 text-xs">127.0.0.1:4123</code>.</p>
+            <p>Downbeat Deck не отвечает на стандартном порте <code className="rounded bg-muted px-1 py-0.5 text-xs">127.0.0.1:4123</code>.</p>
             <Button variant="outline" size="sm" className="mt-3" onClick={() => setSettingsOpen(true)}>
               Как запустить и подключить
             </Button>

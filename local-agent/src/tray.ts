@@ -289,8 +289,8 @@ export function startWindowsTray(
     }
 
     const hInstance = kernel32.symbols.GetModuleHandleW(null)
-    const classNameBuf = toUtf16Z(`HustleLocalAgentTray_${process.pid}`)
-    const windowNameBuf = toUtf16Z("Hustle Local Agent")
+    const classNameBuf = toUtf16Z(`DownbeatDeckTray_${process.pid}`)
+    const windowNameBuf = toUtf16Z("Downbeat Deck")
     const wcBuf = buildWndClassExW({
       wndProcPtr: BigInt(wndProc.ptr),
       hInstance: BigInt(hInstance ?? 0),
@@ -330,7 +330,7 @@ export function startWindowsTray(
     let nidBuf = buildNotifyIconDataW({
       hwnd: BigInt(hwnd),
       hIcon: BigInt(hIcon ?? 0),
-      tip: `Hustle Local Agent (${formatTracksCount(getState().trackCount)})`,
+      tip: `Downbeat Deck (${formatTracksCount(getState().trackCount)})`,
       cbSize: activeCbSize,
     })
 
@@ -340,7 +340,7 @@ export function startWindowsTray(
       nidBuf = buildNotifyIconDataW({
         hwnd: BigInt(hwnd),
         hIcon: BigInt(hIcon ?? 0),
-        tip: `Hustle Local Agent (${formatTracksCount(getState().trackCount)})`,
+        tip: `Downbeat Deck (${formatTracksCount(getState().trackCount)})`,
         cbSize: activeCbSize,
       })
       return shell32.symbols.Shell_NotifyIconW(NIM_ADD, ptr(nidBuf)) !== 0
@@ -375,9 +375,9 @@ export function startWindowsTray(
         }
       }
 
-      addItem(MF_STRING | MF_GRAYED, 0, `Hustle Local Agent · ${formatTracksCount(st.trackCount)}`)
+      addItem(MF_STRING | MF_GRAYED, 0, `Downbeat Deck · ${formatTracksCount(st.trackCount)}`)
       addItem(MF_SEPARATOR, 0)
-      addItem(MF_STRING, CMD_OPEN_PLAYER, "Открыть Hustle Player")
+      addItem(MF_STRING, CMD_OPEN_PLAYER, "Открыть Downbeat Player")
       addItem(MF_STRING, CMD_OPEN_GUI, "Панель управления (папки, BPM, токен)…")
       addItem(MF_STRING, CMD_PICK_FOLDER, "Выбрать папку с музыкой…")
       addItem(MF_STRING, CMD_RESCAN, "Пересканировать папки")
@@ -467,7 +467,7 @@ export function startWindowsTray(
       nidBuf = buildNotifyIconDataW({
         hwnd: BigInt(hwnd),
         hIcon: BigInt(hIcon ?? 0),
-        tip: `Hustle Local Agent (${formatTracksCount(trackCount)})`,
+        tip: `Downbeat Deck (${formatTracksCount(trackCount)})`,
         cbSize: activeCbSize,
       })
       shell32.symbols.Shell_NotifyIconW(NIM_MODIFY, ptr(nidBuf))

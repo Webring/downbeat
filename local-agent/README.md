@@ -1,6 +1,6 @@
-# Hustle Local Agent
+# Downbeat Deck
 
-Лёгкое приложение на **Bun + TypeScript** для macOS, Windows и Linux. Сканирует локальные папки с музыкой, читает метаданные (название, артист, альбом, длительность, BPM, обложки) и отдаёт треки по HTTP (с поддержкой `Range`-перемотки и CORS) в веб-интерфейс **Hustle Player → Локальный плеер**.
+Лёгкое приложение на **Bun + TypeScript** для macOS, Windows и Linux. Работает тихо в трее (menu bar на macOS / трей на Windows), сканирует локальные папки с музыкой, читает метаданные (название, артист, альбом, длительность, BPM, обложки) и отдаёт треки по HTTP (с поддержкой `Range`-перемотки и CORS) в веб-интерфейс **Downbeat Player → Локальный**.
 
 ## Быстрый запуск (через Bun)
 
@@ -32,10 +32,10 @@ bun run start --dir "$env:USERPROFILE\Music"
 Bun умеет собирать однофайловые исполняемые файлы без необходимости ставить Bun или Node.js на целевую машину:
 
 ```bash
-bun run build:mac-arm64   # dist/hustle-local-agent-macos-arm64 (Apple Silicon)
-bun run build:mac-x64     # dist/hustle-local-agent-macos-x64 (Intel Mac)
-bun run build:win-x64     # dist/hustle-local-agent-windows-x64.exe (Windows)
-bun run build:linux-x64   # dist/hustle-local-agent-linux-x64 (Linux)
+bun run build:mac-arm64   # dist/downbeat-deck-macos-arm64 (Apple Silicon)
+bun run build:mac-x64     # dist/downbeat-deck-macos-x64 (Intel Mac)
+bun run build:win-x64     # dist/downbeat-deck-windows-x64.exe (Windows)
+bun run build:linux-x64   # dist/downbeat-deck-linux-x64 (Linux)
 ```
 
 ## HTTP API

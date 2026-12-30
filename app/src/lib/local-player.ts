@@ -173,10 +173,10 @@ class LocalPlayer {
     this.emit({ connection: "connecting", connectionError: null })
     try {
       const healthRes = await fetch(`${url}/api/health`)
-      if (!healthRes.ok) throw new Error(`Агент ответил кодом ${healthRes.status}.`)
+      if (!healthRes.ok) throw new Error(`Downbeat Deck ответил кодом ${healthRes.status}.`)
       const health = (await healthRes.json()) as LocalHealth
-      if (!health.ok || health.name !== "hustle-local-agent") {
-        throw new Error("По этому адресу работает другой сервис, не Hustle Local Agent.")
+      if (!health.ok || (health.name !== "downbeat-deck" && health.name !== "hustle-local-agent")) {
+        throw new Error("По этому адресу работает другой сервис, не Downbeat Deck.")
       }
 
       const tracksRes = await fetch(`${url}/api/tracks`, { headers: authHeaders(token) })
@@ -185,7 +185,7 @@ class LocalPlayer {
           connection: "error",
           health,
           authRequired: true,
-          connectionError: `Агент требует токен доступа. Скопируйте его через иконку в трее («Скопировать токен доступа») или в панели агента (${url}).`,
+          connectionError: `Downbeat Deck требует токен доступа. Скопируйте его через иконку в трее («Скопировать токен доступа») или в панели управления (${url}).`,
         })
         return false
       }
@@ -195,10 +195,10 @@ class LocalPlayer {
       return true
     } catch (err) {
       const msg = err instanceof TypeError
-        ? `Не удалось подключиться к ${url}. Запустите локальный агент на компьютере.`
+        ? `Не удалось подключиться к ${url}. Запустите Downbeat Deck на компьютере.`
         : err instanceof Error
           ? err.message
-          : "Ошибка подключения к локальному агенту."
+          : "Ошибка подключения к Downbeat Deck."
       this.emit({ connection: "error", connectionError: msg })
       return false
     }

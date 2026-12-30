@@ -23,7 +23,7 @@ export type TrackOverride = {
 
 export type LocalHealth = {
   ok: true
-  name: "hustle-local-agent"
+  name: "downbeat-deck" | "hustle-local-agent"
   version: string
   platform: string
   host: string
