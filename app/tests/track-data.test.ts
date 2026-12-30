@@ -1,6 +1,6 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { deduplicateTracks, fadeGain, matchesTrackSource, normalizeTags, parseLibrary, parseSpotifyUrl, parseTrackUrl, parseYandexUrl, serializeLibrary, spotifyTrackId, spotifyTrackUri, trackDedupeKey, validateAuth, validateCustomTrack } from "../src/lib/track-data.ts"
+import { buildAlternativesMap, deduplicateTracks, fadeGain, groupTracksBySong, matchesTrackSource, normalizeTags, parseLibrary, parseSpotifyUrl, parseTrackUrl, parseYandexUrl, serializeLibrary, spotifyTrackId, spotifyTrackUri, trackDedupeKey, validateAuth, validateCustomTrack } from "../src/lib/track-data.ts"
 
 const yandex = { id: "123", albumId: "45", source: "yandex", url: "https://music.yandex.ru/album/45/track/123?utm_source=share", title: "Трек", artist: "Артист", bpm: 108, tags: ["разминка"] }
 const spotify = { id: "spotify:4cOdK2wGLETKBW3PvgPWqT", source: "spotify", url: "https://open.spotify.com/intl-ru/track/4cOdK2wGLETKBW3PvgPWqT?si=abc", title: "Never Gonna Give You Up", artist: "Rick Astley", bpm: 113, cover: "https://image-cdn-fa.spotifycdn.com/image/ab67616d00001e02baf89eb11ec7c657805d2da0", tags: ["fast"] }
@@ -88,6 +88,40 @@ test("фильтр источников различает ЯМ, Spotify, ауд
   assert.equal(matchesTrackSource(spCustom, "custom"), true)
   assert.equal(matchesTrackSource(ymBuiltin, "custom"), false)
   assert.equal(matchesTrackSource(spCustom, "all"), true)
+})
+
+test("группировка песен объединяет разные источники одной песни, но разделяет ремиксы и разный BPM", () => {
+  const base = { albumId: "1", durationMs: 200_000, cover: null }
+  const ymOrig = { ...base, id: "1", artist: "Eminem, Rihanna", title: "Love The Way You Lie (feat. Rihanna)", bpm: 87, source: "yandex" as const, tags: ["slow"] }
+  const spOrig = { ...base, id: "spotify:15JINEqzVMv3SvJTAXAKED", artist: "Eminem", title: "Love The Way You Lie - Radio Edit", bpm: 87, source: "spotify" as const, tags: ["хит"] }
+  const ymRemix1 = { ...base, id: "2", artist: "Portugal. The Man, Lido", title: "Feel It Still (Lido Remix)", bpm: 79, source: "yandex" as const }
+  const ymRemix2 = { ...base, id: "3", artist: "Portugal. The Man, Ofenbach", title: "Feel It Still (Ofenbach Remix)", bpm: 125, source: "yandex" as const }
+  const ymAnastacia = { ...base, id: "4", artist: "Anastacia", title: "Absolutely Positively", bpm: 101, source: "yandex" as const }
+  const spAnastaciaRemix = { ...base, id: "spotify:2222222222222222222222", artist: "Anastacia, Moto Blanco", title: "Absolutely Positively - Moto Blanco Radio", bpm: 127, source: "spotify" as const }
+  const ymArmin = { ...base, id: "5", artist: "Armin van Buuren", title: "I Need You (Filatov & Karas Remix)", bpm: 122, source: "yandex" as const }
+  const spArmin = { ...base, id: "spotify:3333333333333333333333", artist: "Armin van Buuren", title: "I Need You - Filatov & Karas Remix", bpm: 122, source: "spotify" as const }
+
+  const all = [ymOrig, spOrig, ymRemix1, ymRemix2, ymAnastacia, spAnastaciaRemix, ymArmin, spArmin]
+  const groupsYm = groupTracksBySong(all, "yandex")
+  // 8 записей -> 6 песен: Eminem (2 источника), Armin (2 источника), и 4 отдельные
+  assert.equal(groupsYm.length, 6)
+  const eminem = groupsYm.find((g) => g.primary.id === "1")!
+  assert.deepEqual(eminem.sources, ["yandex", "spotify"])
+  assert.deepEqual(eminem.tags, ["slow", "хит"])
+
+  const armin = groupsYm.find((g) => g.primary.id === "5")!
+  assert.deepEqual(armin.sources, ["yandex", "spotify"])
+
+  // При предпочтении Spotify primary становится Spotify, но порядок кнопок остаётся [yandex, spotify]
+  const groupsSp = groupTracksBySong(all, "spotify")
+  const eminemSp = groupsSp.find((g) => g.variants.some((v) => v.id === "1"))!
+  assert.equal(eminemSp.primary.id, spOrig.id)
+  assert.deepEqual(eminemSp.sources, ["yandex", "spotify"])
+
+  const alts = buildAlternativesMap(all)
+  assert.equal(alts.get("1")?.length, 2)
+  assert.equal(alts.get(spOrig.id)?.length, 2)
+  assert.equal(alts.get("4")?.length, 1)
 })
 
 test("дедупликация стримингов убирает повторы между сервисами, но не склеивает ремиксы", () => {

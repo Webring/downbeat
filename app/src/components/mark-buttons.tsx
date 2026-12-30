@@ -1,6 +1,6 @@
 import { ExternalLink, ThumbsDown, ThumbsUp } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { toggleMark, type Mark } from "@/lib/marks"
+import { toggleMark, toggleMarkGroup, type Mark } from "@/lib/marks"
 import { player } from "@/lib/player"
 import { ymTrackUrl } from "@/lib/ym-widget"
 import { spotifyTrackUrl } from "@/lib/track-data"
@@ -8,10 +8,11 @@ import type { Track } from "@/lib/tracks"
 
 // Лайк / дизлайк в строке списка. Без оценки кнопки видны при наведении на строку
 // (у строки должен быть класс group) и всегда — на сенсорных экранах; поставленная оценка видна всегда.
-export function MarkButtons({ id, mark, className }: { id: string; mark?: Mark; className?: string }) {
+export function MarkButtons({ id, ids, mark, className }: { id: string; ids?: string[]; mark?: Mark; className?: string }) {
   const click = (e: React.MouseEvent, m: Mark) => {
     e.stopPropagation()
-    if (toggleMark(id, m) === "dislike") player.removeFromQueue(id)
+    const next = ids && ids.length > 1 ? toggleMarkGroup(ids, m) : toggleMark(id, m)
+    if (next === "dislike") player.removeFromQueue(id)
   }
   const btn = "flex size-7 items-center justify-center rounded-full transition hover:bg-background focus-visible:opacity-100"
   return (

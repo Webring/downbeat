@@ -89,18 +89,82 @@ export function OptionRow({ title, hint, checked, onChange, children }: {
 }
 
 // Компактная, визуально различимая метка источника трека
+const SOURCE_STYLES: Record<TrackSourceKind, { label: string; full: string; active: string; idle: string }> = {
+  yandex: {
+    label: "ЯМ",
+    full: "Яндекс Музыка",
+    active: "border-amber-500/40 bg-amber-500/15 text-amber-700 dark:text-amber-300",
+    idle: "border-border bg-transparent text-muted-foreground hover:border-amber-500/40 hover:bg-amber-500/10 hover:text-amber-700 dark:hover:text-amber-300",
+  },
+  spotify: {
+    label: "Spotify",
+    full: "Spotify",
+    active: "border-emerald-500/40 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+    idle: "border-border bg-transparent text-muted-foreground hover:border-emerald-500/40 hover:bg-emerald-500/10 hover:text-emerald-700 dark:hover:text-emerald-300",
+  },
+  audio: {
+    label: "URL",
+    full: "Прямая ссылка",
+    active: "border-sky-500/40 bg-sky-500/15 text-sky-700 dark:text-sky-300",
+    idle: "border-border bg-transparent text-muted-foreground hover:border-sky-500/40 hover:bg-sky-500/10 hover:text-sky-700 dark:hover:text-sky-300",
+  },
+}
+
 export function SourceBadge({ source, className }: { source?: TrackSourceKind; className?: string }) {
   const kind: TrackSourceKind = source ?? "yandex"
-  const cfg =
-    kind === "spotify"
-      ? { label: "Spotify", cls: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300" }
-      : kind === "audio"
-        ? { label: "URL", cls: "border-sky-500/30 bg-sky-500/10 text-sky-700 dark:text-sky-300" }
-        : { label: "ЯМ", cls: "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-300" }
+  const cfg = SOURCE_STYLES[kind]
   return (
-    <span className={cn("inline-flex shrink-0 items-center rounded-md border px-1.5 py-px text-[10px] font-medium leading-tight", cfg.cls, className)}>
+    <span className={cn("inline-flex shrink-0 items-center rounded-md border px-1.5 py-px text-[10px] font-medium leading-tight", cfg.active, className)}>
       {cfg.label}
     </span>
+  )
+}
+
+// Переключатель источников для одной и той же песни (например, ЯМ и Spotify в одной строке)
+export function SourceSwitcher<T extends { id: string; source?: TrackSourceKind }>({
+  variants,
+  activeId,
+  onSelect,
+  className,
+}: {
+  variants: T[]
+  activeId?: string
+  onSelect: (variant: T) => void
+  className?: string
+}) {
+  if (variants.length <= 1) {
+    return variants[0] ? <SourceBadge source={variants[0].source} className={className} /> : null
+  }
+  return (
+    <div
+      className={cn("inline-flex shrink-0 items-center gap-1", className)}
+      onClick={(e) => e.stopPropagation()}
+      onDoubleClick={(e) => e.stopPropagation()}
+    >
+      {variants.map((variant) => {
+        const kind: TrackSourceKind = variant.source ?? "yandex"
+        const cfg = SOURCE_STYLES[kind]
+        const isActive = variant.id === activeId
+        return (
+          <button
+            key={variant.id}
+            type="button"
+            aria-pressed={isActive}
+            title={isActive ? `Выбран источник: ${cfg.full}` : `Включить через ${cfg.full}`}
+            onClick={(e) => {
+              e.stopPropagation()
+              onSelect(variant)
+            }}
+            className={cn(
+              "inline-flex cursor-pointer items-center rounded-md border px-1.5 py-px text-[10px] font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              isActive ? cfg.active : cfg.idle,
+            )}
+          >
+            {cfg.label}
+          </button>
+        )
+      })}
+    </div>
   )
 }
 

@@ -9,10 +9,10 @@ import { SpotifyNotice } from "@/components/spotify-notice"
 import { StreamingServicesDialog, StreamingWelcomeBanner } from "@/components/streaming-status-bar"
 import {
   BpmIntervalsSection, BtaOptionRow, NowPlayingCard, OptionRow, PlayerLayout, QueuePanel,
-  SectionTitle, SourceBadge, TagFilterSection,
+  SectionTitle, SourceBadge, SourceSwitcher, TagFilterSection,
 } from "@/components/player-shell"
 import { selectClass } from "@/components/track-dialog"
-import { useMarks } from "@/lib/marks"
+import { getGroupMark, useMarks } from "@/lib/marks"
 import { cn } from "@/lib/utils"
 import { buildQueue, player, usePlayer } from "@/lib/player"
 import { intervalsToQuery, setSettings, useSettings, type Interval } from "@/lib/settings"
@@ -24,18 +24,17 @@ const signature = (
   intervals: Interval[],
   shuffle: boolean,
   source: TrackSource,
-  dedupe: boolean,
   preferSource: "yandex" | "spotify",
   tags: string[],
   tracks: Track[],
-) => JSON.stringify([intervals, shuffle, source, dedupe, preferSource, tags, tracks.map((t) => [t.id, t.bpm, t.tags, t.custom, t.source])])
+) => JSON.stringify([intervals, shuffle, source, preferSource, tags, tracks.map((t) => [t.id, t.bpm, t.tags, t.custom, t.source])])
 
 let lastBuilt: string | null = null // переживает переключение страниц
 
 export function PlayerPage() {
   const s = useSettings()
   const p = usePlayer()
-  const { tracks, byId, status } = useTracks()
+  const { tracks, byId, alternativesById, status } = useTracks()
   const [built, setBuilt] = useState(lastBuilt)
   const [servicesOpen, setServicesOpen] = useState(false)
   const [q, setQ] = useState("")
@@ -43,8 +42,8 @@ export function PlayerPage() {
   const listRef = useRef<HTMLDivElement>(null)
 
   const currentSignature = useMemo(
-    () => signature(s.intervals, s.shuffle, s.trackSource, s.dedupe, s.preferSource, s.tags, tracks),
-    [s.intervals, s.shuffle, s.trackSource, s.dedupe, s.preferSource, s.tags, tracks],
+    () => signature(s.intervals, s.shuffle, s.trackSource, s.preferSource, s.tags, tracks),
+    [s.intervals, s.shuffle, s.trackSource, s.preferSource, s.tags, tracks],
   )
   const availableTags = useMemo(
     () => normalizeTags([...s.tags, ...tracks.flatMap((t) => t.tags ?? [])]).sort((a, b) => a.localeCompare(b, "ru")),
@@ -59,7 +58,7 @@ export function PlayerPage() {
   const build = (syncUrl = true) => {
     player.setQueue(
       buildQueue(tracks, s.intervals, s.shuffle, s.trackSource, s.tags, {
-        dedupe: s.dedupe,
+        dedupe: true,
         preferred: s.preferSource,
       }),
     )
@@ -75,6 +74,7 @@ export function PlayerPage() {
   const dirty = built != null && built !== currentSignature
   const active = p.status !== "idle" && p.previewId == null
   const cur = active ? byId.get(p.queue[p.qi]) : p.previewId != null ? byId.get(p.previewId) : byId.get(p.queue[p.qi])
+  const curVariants = cur ? (alternativesById.get(cur.id) ?? [cur]) : []
   const direct = cur?.source === "audio"
   const spotify = cur?.source === "spotify"
   const seekable = direct || spotify
@@ -102,9 +102,12 @@ export function PlayerPage() {
     if (!query) return all
     return all.filter(({ id }) => {
       const t = byId.get(id)
-      return t && `${t.artist} ${t.title} ${t.bpm} ${t.tags?.join(" ") ?? ""}`.toLowerCase().includes(query)
+      if (!t) return false
+      const alts = alternativesById.get(id) ?? [t]
+      const tags = alts.flatMap((v) => v.tags ?? []).join(" ")
+      return `${t.artist} ${t.title} ${t.bpm} ${tags}`.toLowerCase().includes(query)
     })
-  }, [p.queue, byId, query])
+  }, [p.queue, byId, alternativesById, query])
 
   const showSourceBadge = s.trackSource === "all" || s.trackSource === "custom"
 
@@ -114,9 +117,12 @@ export function PlayerPage() {
         const t = byId.get(id)
         if (!t) return null
         const isCur = active && i === p.qi
+        const variants = alternativesById.get(id) ?? [t]
+        const ids = variants.map((v) => v.id)
+        const groupTags = normalizeTags(variants.flatMap((v) => v.tags ?? []))
         return (
           <div
-            key={id}
+            key={`${i}:${id}`}
             role="button"
             tabIndex={0}
             data-current={isCur || undefined}
@@ -134,26 +140,46 @@ export function PlayerPage() {
               <span className={cn("block truncate", isCur ? "font-medium text-foreground" : "text-foreground/90")}>{t.title}</span>
               <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span className="truncate">{t.artist || "Без исполнителя"}</span>
-                {t.tags?.slice(0, 2).map((tag) => (
+                {groupTags.slice(0, 2).map((tag) => (
                   <span key={tag} className="shrink-0 rounded bg-muted px-1.5 py-px text-[10px]">{tag}</span>
                 ))}
               </span>
             </span>
-            {showSourceBadge && <SourceBadge source={t.source} />}
+            {variants.length > 1 ? (
+              <SourceSwitcher
+                variants={variants}
+                activeId={t.id}
+                onSelect={(variant) => player.switchVariant(i, variant.id)}
+              />
+            ) : (
+              showSourceBadge && <SourceBadge source={t.source} />
+            )}
             {isCur && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
             <OpenInYmButton track={t} />
-            <MarkButtons id={id} mark={marks[id]} />
+            <MarkButtons id={id} ids={ids} mark={getGroupMark(marks, ids)} />
           </div>
         )
       }),
-    [visible, p.qi, active, byId, marks, showSourceBadge],
+    [visible, p.qi, active, byId, alternativesById, marks, showSourceBadge],
   )
 
   const sidebar = (
     <>
       <NowPlayingCard
         eyebrow={p.previewId != null ? "Прослушивание" : "Стриминги"}
-        badge={cur ? <SourceBadge source={cur.source} /> : undefined}
+        badge={
+          cur ? (
+            curVariants.length > 1 ? (
+              <SourceSwitcher
+                variants={curVariants}
+                activeId={cur.id}
+                onSelect={(variant) => player.switchCurrentVariant(variant.id)}
+              />
+            ) : (
+              <SourceBadge source={cur.source} />
+            )
+          ) : undefined
+        }
         remainingSec={remaining}
         cover={coverUrl(cur, 100)}
         title={cur?.title}
@@ -232,27 +258,17 @@ export function PlayerPage() {
               <option value="custom">Мои треки</option>
             </select>
             {(s.trackSource === "all" || s.trackSource === "custom") && (
-              <div className="mt-3 divide-y border-t">
-                <OptionRow
-                  title="Без дубликатов"
-                  hint="Если трек есть и в ЯМ, и в Spotify — оставлять один"
-                  checked={s.dedupe}
-                  onChange={(v) => setSettings({ dedupe: v })}
-                />
-                {s.dedupe && (
-                  <div className="flex items-center justify-between gap-4 py-3">
-                    <span className="text-xs text-muted-foreground">Предпочитать при совпадении</span>
-                    <select
-                      aria-label="Предпочтительный сервис"
-                      className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
-                      value={s.preferSource}
-                      onChange={(e) => setSettings({ preferSource: e.target.value as "yandex" | "spotify" })}
-                    >
-                      <option value="yandex">Яндекс Музыка</option>
-                      <option value="spotify">Spotify</option>
-                    </select>
-                  </div>
-                )}
+              <div className="mt-3 flex items-center justify-between gap-4 border-t pt-3">
+                <span className="text-xs text-muted-foreground">По умолчанию при совпадении</span>
+                <select
+                  aria-label="Предпочтительный сервис"
+                  className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                  value={s.preferSource}
+                  onChange={(e) => setSettings({ preferSource: e.target.value as "yandex" | "spotify" })}
+                >
+                  <option value="yandex">Яндекс Музыка</option>
+                  <option value="spotify">Spotify</option>
+                </select>
               </div>
             )}
           </section>

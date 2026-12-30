@@ -136,6 +136,7 @@ export function trackDedupeKey(track: Pick<Track, "id" | "artist" | "title">): s
   const coreTitle = normText(
     track.title
       .replace(/[([{].*?[)\]}]/g, " ")
+      .replace(/\s+[-–—]\s+.*$/, " ")
       .replace(/\s+(?:feat|ft|featuring)\.?\s+.*$/i, " ")
       .replace(TITLE_NOISE_RE, " "),
   )
@@ -143,7 +144,79 @@ export function trackDedupeKey(track: Pick<Track, "id" | "artist" | "title">): s
   return `${primaryArtist}::${coreTitle}${versions ? `::${versions}` : ""}`
 }
 
-export function deduplicateTracks<T extends Pick<Track, "id" | "artist" | "title" | "source" | "custom">>(
+const SOURCE_ORDER: Record<TrackSourceKind, number> = { yandex: 0, spotify: 1, audio: 2 }
+
+export function trackSourceKind(track: Pick<Track, "source">): TrackSourceKind {
+  return track.source ?? "yandex"
+}
+
+export type SongGroup<T extends Track = Track> = {
+  key: string
+  primary: T
+  variants: T[]
+  sources: TrackSourceKind[]
+  tags: string[]
+  bpm: number
+  artist: string
+  title: string
+}
+
+// Объединяет одинаковые песни из разных стримингов в одну запись с несколькими источниками.
+// Треки из одного и того же сервиса или с сильно разным BPM (например, оригинал и быстрый ремикс) не склеиваются.
+export function groupTracksBySong<T extends Track>(
+  tracks: T[],
+  preferred: TrackSourceKind = "yandex",
+): SongGroup<T>[] {
+  const buckets = new Map<string, Array<{ variants: T[]; sources: Set<TrackSourceKind>; bpm: number }>>()
+  const ordered: Array<{ key: string; variants: T[]; sources: Set<TrackSourceKind>; bpm: number }> = []
+
+  for (const t of tracks) {
+    const baseKey = trackDedupeKey(t)
+    const src = trackSourceKind(t)
+    let list = buckets.get(baseKey)
+    if (!list) {
+      list = []
+      buckets.set(baseKey, list)
+    }
+    const match = list.find((g) => !g.sources.has(src) && Math.abs(g.bpm - t.bpm) <= 5)
+    if (match) {
+      match.variants.push(t)
+      match.sources.add(src)
+    } else {
+      const entry = { key: list.length ? `${baseKey}#${list.length}` : baseKey, variants: [t], sources: new Set<TrackSourceKind>([src]), bpm: t.bpm }
+      list.push(entry)
+      ordered.push(entry)
+    }
+  }
+
+  return ordered.map((entry) => {
+    const variants = [...entry.variants].sort(
+      (a, b) => SOURCE_ORDER[trackSourceKind(a)] - SOURCE_ORDER[trackSourceKind(b)] || Number(Boolean(b.custom)) - Number(Boolean(a.custom)),
+    )
+    const primary = variants.find((v) => trackSourceKind(v) === preferred) ?? variants[0]
+    const tags = normalizeTags(variants.flatMap((v) => v.tags ?? []))
+    return {
+      key: entry.key,
+      primary,
+      variants,
+      sources: variants.map(trackSourceKind),
+      tags,
+      bpm: primary.bpm,
+      artist: primary.artist || variants.find((v) => v.artist)?.artist || "",
+      title: primary.title,
+    }
+  })
+}
+
+export function buildAlternativesMap<T extends Track>(tracks: T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>()
+  for (const group of groupTracksBySong(tracks)) {
+    for (const v of group.variants) map.set(v.id, group.variants)
+  }
+  return map
+}
+
+export function deduplicateTracks<T extends Pick<Track, "id" | "artist" | "title" | "source" | "custom"> & { bpm?: number }>(
   tracks: T[],
   preferred: TrackSourceKind = "yandex",
 ): T[] {

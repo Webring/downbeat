@@ -5,16 +5,17 @@ import { Input } from "@/components/ui/input"
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu"
 import { MarkButtons, OpenInYmButton } from "@/components/mark-buttons"
-import { SourceBadge } from "@/components/player-shell"
+import { SourceSwitcher } from "@/components/player-shell"
 import { selectClass, TagsDialog, TrackDialog } from "@/components/track-dialog"
 import { cn } from "@/lib/utils"
 import { YmNotice } from "@/components/ym-notice"
 import { SpotifyNotice } from "@/components/spotify-notice"
 import { player, usePlayer } from "@/lib/player"
+import { useSettings } from "@/lib/settings"
 import { exportLibrary, importLibrary, removeCustomTrack, trackLabel, useTracks, type Track } from "@/lib/tracks"
-import { matchesTrackSource, type TrackSource } from "@/lib/track-data"
+import { groupTracksBySong, matchesTrackSource, type SongGroup, type TrackSource } from "@/lib/track-data"
 import { setAudioCredentials } from "@/lib/audio-source"
-import { useMarks, type Mark } from "@/lib/marks"
+import { getGroupMark, useMarks, type Mark } from "@/lib/marks"
 
 type SortKey = "title" | "artist" | "bpm"
 type MarkFilter = "all" | Mark
@@ -33,7 +34,7 @@ const MARK_FILTERS: { id: MarkFilter; label: string }[] = [
   { id: "dislike", label: "Дизлайки" },
 ]
 
-const COLS = "grid-cols-[2rem_3rem_minmax(0,1fr)_auto] gap-x-2.5 sm:grid-cols-[2.25rem_3.5rem_minmax(0,1fr)_4.25rem_7.5rem] sm:gap-x-4"
+const COLS = "grid-cols-[2rem_3rem_minmax(0,1fr)_auto] gap-x-2.5 sm:grid-cols-[2.25rem_3.5rem_minmax(0,1fr)_7rem_7.5rem] sm:gap-x-4"
 const tagKey = (tag: string) => tag.toLocaleLowerCase("ru")
 
 function SortButton({ column, sort, onSort, children, className }: {
@@ -56,6 +57,7 @@ function SortButton({ column, sort, onSort, children, className }: {
 
 export function TracksPage() {
   const { tracks, warning } = useTracks()
+  const { preferSource } = useSettings()
   const p = usePlayer()
   const marks = useMarks()
   const [q, setQ] = useState("")
@@ -71,48 +73,73 @@ export function TracksPage() {
   const [sort, setSort] = useState<{ key: SortKey; dir: 1 | -1 }>({ key: "bpm", dir: 1 })
   const query = useDeferredValue(q.trim().toLowerCase())
 
+  // Объединяем одинаковые песни из разных сервисов (например, ЯМ + Spotify) в одну строку с переключателем источников
+  const groups = useMemo(() => groupTracksBySong(tracks, preferSource), [tracks, preferSource])
+
   const allTags = useMemo(() => {
     const tags = new Map<string, string>()
-    for (const t of tracks) for (const value of t.tags ?? []) if (!tags.has(tagKey(value))) tags.set(tagKey(value), value)
+    for (const g of groups) for (const value of g.tags) if (!tags.has(tagKey(value))) tags.set(tagKey(value), value)
     return [...tags.values()].sort((a, b) => a.localeCompare(b, "ru"))
-  }, [tracks])
+  }, [groups])
   const activeTag = tag === "__untagged" || allTags.some((t) => tagKey(t) === tag) ? tag : ""
 
   const sourceCounts = useMemo(() => ({
-    all: tracks.length,
-    yandex: tracks.filter((t) => matchesTrackSource(t, "yandex")).length,
-    spotify: tracks.filter((t) => matchesTrackSource(t, "spotify")).length,
-    audio: tracks.filter((t) => matchesTrackSource(t, "audio")).length,
-    custom: tracks.filter((t) => t.custom).length,
-  }), [tracks])
+    all: groups.length,
+    yandex: groups.filter((g) => g.variants.some((v) => matchesTrackSource(v, "yandex"))).length,
+    spotify: groups.filter((g) => g.variants.some((v) => matchesTrackSource(v, "spotify"))).length,
+    audio: groups.filter((g) => g.variants.some((v) => matchesTrackSource(v, "audio"))).length,
+    custom: groups.filter((g) => g.variants.some((v) => v.custom)).length,
+  }), [groups])
 
   const rows = useMemo(() => {
-    const list = tracks.filter(
-      (t) => matchesTrackSource(t, source)
-        && (markFilter === "all" || marks[t.id] === markFilter)
-        && (!query || `${t.artist} ${t.title} ${t.bpm} ${t.tags?.join(" ") ?? ""}`.toLowerCase().includes(query))
-        && (!activeTag || (activeTag === "__untagged" ? !t.tags?.length : t.tags?.some((value) => tagKey(value) === activeTag))),
-    )
+    const list = groups.filter((g) => {
+      if (!g.variants.some((v) => matchesTrackSource(v, source))) return false
+      const ids = g.variants.map((v) => v.id)
+      const mark = getGroupMark(marks, ids)
+      if (markFilter !== "all" && mark !== markFilter) return false
+      if (query && !`${g.artist} ${g.title} ${g.bpm} ${g.tags.join(" ")}`.toLowerCase().includes(query)) return false
+      if (activeTag) {
+        if (activeTag === "__untagged") {
+          if (g.tags.length > 0) return false
+        } else if (!g.tags.some((value) => tagKey(value) === activeTag)) {
+          return false
+        }
+      }
+      return true
+    })
     const { key, dir } = sort
     return list.sort((a, b) => (key === "bpm" ? a.bpm - b.bpm : a[key].localeCompare(b[key], "ru")) * dir)
-  }, [tracks, source, markFilter, query, sort, marks, activeTag])
+  }, [groups, source, markFilter, query, sort, marks, activeTag])
 
   const playingId = p.previewId ?? (p.status !== "idle" ? p.queue[p.qi] : null)
   const list = useMemo(
-    () => rows.slice(0, 600).map((t) => (
-      <TrackRow
-        key={t.id}
-        track={t}
-        isCurrent={t.id === playingId}
-        paused={p.paused}
-        mark={marks[t.id]}
-        onEdit={setEditing}
-        onTags={setTagging}
-        onDelete={setDeleting}
-        onTag={(value) => setTag(tagKey(value))}
-      />
-    )),
-    [rows, playingId, p.paused, marks],
+    () => rows.slice(0, 600).map((g) => {
+      const playingVariant = playingId ? g.variants.find((v) => v.id === playingId) : undefined
+      const defaultVariant =
+        playingVariant
+        ?? (source === "yandex" || source === "spotify" || source === "audio"
+          ? g.variants.find((v) => matchesTrackSource(v, source))
+          : source === "custom"
+            ? g.variants.find((v) => v.custom)
+            : undefined)
+        ?? g.primary
+      const ids = g.variants.map((v) => v.id)
+      return (
+        <SongRow
+          key={g.key}
+          group={g}
+          activeVariant={defaultVariant}
+          isCurrent={Boolean(playingVariant)}
+          paused={p.paused}
+          mark={getGroupMark(marks, ids)}
+          onEdit={setEditing}
+          onTags={setTagging}
+          onDelete={setDeleting}
+          onTag={(value) => setTag(tagKey(value))}
+        />
+      )
+    }),
+    [rows, playingId, source, p.paused, marks],
   )
   const onSort = (key: SortKey) => setSort((s) => ({ key, dir: s.key === key && s.dir === 1 ? -1 : 1 }))
 
@@ -131,7 +158,7 @@ export function TracksPage() {
         <div>
           <h1 className="text-2xl font-medium tracking-tight">Треки</h1>
           <p className="mt-1 text-sm text-muted-foreground">
-            {rows.length === tracks.length ? `Всего ${tracks.length}` : `Показано ${rows.length} из ${tracks.length}`}
+            {rows.length === groups.length ? `Всего песен: ${groups.length}` : `Показано ${rows.length} из ${groups.length}`}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -159,7 +186,7 @@ export function TracksPage() {
         }
       }} />
 
-      {/* Чипы по источнику: сразу понятно, сколько треков из ЯМ, Spotify и своих */}
+      {/* Чипы по источнику: сколько уникальных песен доступно в ЯМ, Spotify и среди своих */}
       <div className="mb-4 flex flex-wrap gap-1.5">
         {SOURCE_TABS.map((tab) => {
           const active = source === tab.id
@@ -210,12 +237,12 @@ export function TracksPage() {
           <SortButton column="title" sort={sort} onSort={onSort}>Трек</SortButton>
           <SortButton column="artist" sort={sort} onSort={onSort} className="hidden sm:inline">Артист</SortButton>
         </div>
-        <span className="hidden text-[11px] font-medium tracking-[0.18em] text-muted-foreground uppercase sm:block">Сервис</span>
+        <span className="hidden text-[11px] font-medium tracking-[0.18em] text-muted-foreground uppercase sm:block">Источники</span>
         <span />
       </div>
 
       <div>{list}</div>
-      {rows.length > 600 && <p className="px-3 py-3 text-xs text-muted-foreground">Показаны первые 600 треков — уточните поиск или фильтр.</p>}
+      {rows.length > 600 && <p className="px-3 py-3 text-xs text-muted-foreground">Показаны первые 600 песен — уточните поиск или фильтр.</p>}
       {!rows.length && (
         <p className="px-3 py-8 text-sm text-muted-foreground">
           {source === "spotify" && !query
@@ -249,14 +276,25 @@ export function TracksPage() {
   )
 }
 
-function TrackRow({ track: t, isCurrent: isCur, paused, mark, onEdit, onTags, onDelete, onTag }: {
-  track: Track; isCurrent: boolean; paused: boolean; mark?: Mark
-  onEdit: (track: Track) => void; onTags: (track: Track) => void; onDelete: (track: Track) => void; onTag: (tag: string) => void
+function SongRow({ group, activeVariant, isCurrent: isCur, paused, mark, onEdit, onTags, onDelete, onTag }: {
+  group: SongGroup
+  activeVariant: Track
+  isCurrent: boolean
+  paused: boolean
+  mark?: Mark
+  onEdit: (track: Track) => void
+  onTags: (track: Track) => void
+  onDelete: (track: Track) => void
+  onTag: (tag: string) => void
 }) {
   const disliked = mark === "dislike"
+  const ids = group.variants.map((v) => v.id)
+  const customVariants = group.variants.filter((v) => v.custom)
+  const sourceLabel = (t: Track) => (t.source === "spotify" ? "Spotify" : t.source === "audio" ? "URL" : "ЯМ")
+
   return (
     <div
-      onDoubleClick={() => player.preview(t.id)}
+      onDoubleClick={() => player.preview(activeVariant.id)}
       className={cn(
         "group grid items-center border-b border-border/60 px-3 py-2 text-sm transition-colors",
         COLS,
@@ -264,7 +302,7 @@ function TrackRow({ track: t, isCurrent: isCur, paused, mark, onEdit, onTags, on
       )}
     >
       <button
-        onClick={() => player.preview(t.id)}
+        onClick={() => player.preview(activeVariant.id)}
         aria-label={isCur && !paused ? "Пауза" : "Прослушать"}
         className={cn(
           "flex size-7 items-center justify-center rounded-full transition-opacity hover:bg-background",
@@ -274,16 +312,21 @@ function TrackRow({ track: t, isCurrent: isCur, paused, mark, onEdit, onTags, on
         {isCur && !paused ? <Pause className="size-3.5" /> : <Play className="size-3.5 translate-x-px" />}
       </button>
 
-      <span className={cn("text-xs tabular", isCur ? "font-medium text-primary" : "text-muted-foreground")}>{t.bpm}</span>
+      <span className={cn("text-xs tabular", isCur ? "font-medium text-primary" : "text-muted-foreground")}>{group.bpm}</span>
 
       <div className={cn("min-w-0", disliked && "opacity-60")}>
-        <div className={cn("truncate", isCur ? "font-medium text-foreground" : "text-foreground/90")}>{t.title}</div>
+        <div className={cn("truncate", isCur ? "font-medium text-foreground" : "text-foreground/90")}>{group.title}</div>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
-          <span className="truncate">{t.artist || "Без исполнителя"}</span>
-          <SourceBadge source={t.source} className="sm:hidden" />
-          {!!t.tags?.length && (
+          <span className="truncate">{group.artist || "Без исполнителя"}</span>
+          <SourceSwitcher
+            variants={group.variants}
+            activeId={activeVariant.id}
+            onSelect={(v) => player.preview(v.id)}
+            className="sm:hidden"
+          />
+          {!!group.tags.length && (
             <span className="flex flex-wrap gap-1" onDoubleClick={(e) => e.stopPropagation()}>
-              {t.tags.map((tag) => (
+              {group.tags.map((tag) => (
                 <button
                   key={tagKey(tag)}
                   onClick={() => onTag(tag)}
@@ -298,22 +341,34 @@ function TrackRow({ track: t, isCurrent: isCur, paused, mark, onEdit, onTags, on
         </div>
       </div>
 
-      <div className="hidden sm:block">
-        <SourceBadge source={t.source} />
+      <div className="hidden sm:flex sm:items-center">
+        <SourceSwitcher
+          variants={group.variants}
+          activeId={activeVariant.id}
+          onSelect={(v) => player.preview(v.id)}
+        />
       </div>
 
       <div className="flex items-center justify-end">
-        <OpenInYmButton track={t} />
-        <MarkButtons id={t.id} mark={mark} />
+        <OpenInYmButton track={activeVariant} />
+        <MarkButtons id={activeVariant.id} ids={ids} mark={mark} />
         <div onDoubleClick={(e) => e.stopPropagation()}>
           <DropdownMenu>
-            <DropdownMenuTrigger aria-label={`Действия: ${trackLabel(t)}`} className="flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+            <DropdownMenuTrigger aria-label={`Действия: ${trackLabel(activeVariant)}`} className="flex size-7 items-center justify-center rounded-full text-muted-foreground hover:bg-background hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
               <MoreHorizontal className="size-4" />
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-48">
-              <DropdownMenuItem onClick={() => onTags(t)}><Tags /> Изменить теги</DropdownMenuItem>
-              {t.custom && <DropdownMenuItem onClick={() => onEdit(t)}><Pencil /> Изменить трек</DropdownMenuItem>}
-              {t.custom && <DropdownMenuItem variant="destructive" onClick={() => onDelete(t)}><Trash2 /> Удалить трек</DropdownMenuItem>}
+            <DropdownMenuContent align="end" className="w-52">
+              <DropdownMenuItem onClick={() => onTags(group.primary)}><Tags /> Изменить теги</DropdownMenuItem>
+              {customVariants.map((cv) => (
+                <DropdownMenuItem key={`edit-${cv.id}`} onClick={() => onEdit(cv)}>
+                  <Pencil /> {customVariants.length > 1 ? `Изменить (${sourceLabel(cv)})` : "Изменить трек"}
+                </DropdownMenuItem>
+              ))}
+              {customVariants.map((cv) => (
+                <DropdownMenuItem key={`del-${cv.id}`} variant="destructive" onClick={() => onDelete(cv)}>
+                  <Trash2 /> {customVariants.length > 1 ? `Удалить (${sourceLabel(cv)})` : "Удалить трек"}
+                </DropdownMenuItem>
+              ))}
             </DropdownMenuContent>
           </DropdownMenu>
         </div>

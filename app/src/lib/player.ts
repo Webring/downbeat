@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react"
 import { getSettings, type Interval } from "./settings"
 import { getTracks, type Track, type TrackSource } from "./tracks"
 import { fetchAudio, getAudioCredentials } from "./audio-source"
-import { deduplicateTracks, fadeGain, matchesTrackSource, spotifyTrackUri, type TrackSourceKind } from "./track-data"
+import { fadeGain, groupTracksBySong, matchesTrackSource, spotifyTrackUri, type TrackSourceKind } from "./track-data"
 import { playSignal, stopSignal } from "./signal"
 import { isDisliked } from "./marks"
 import { claimAudio, registerAudio } from "./focus"
@@ -422,6 +422,27 @@ class Player {
     this.switchTo(i)
   }
 
+  // Переключить источник (например, с ЯМ на Spotify) прямо на месте в очереди и сразу включить его
+  switchVariant(i: number, newTrackId: string) {
+    if (i < 0 || i >= this.s.queue.length) return
+    if (!getTracks().byId.has(newTrackId)) return
+    this.failures = 0
+    const queue = this.s.queue.map((id, idx) => (idx === i ? newTrackId : id))
+    if (this.s.previewId != null) this.s.previewId = null
+    this.s.queue = queue
+    if (this.s.status === "idle") {
+      this.emit({ queue, qi: i })
+      return this.startCurrent()
+    }
+    this.switchTo(i)
+  }
+
+  switchCurrentVariant(newTrackId: string) {
+    if (!getTracks().byId.has(newTrackId)) return
+    if (this.s.previewId != null) return this.preview(newTrackId)
+    if (this.s.queue.length > 0) return this.switchVariant(this.s.qi, newTrackId)
+  }
+
   next() {
     const n = this.s.queue.length
     if (!n) return
@@ -439,11 +460,13 @@ class Player {
     this.switchTo((this.s.qi - 1 + n) % n)
   }
 
-  // Дизлайк: трек убирается из подборки. Если он играл — сразу следующий.
+  // Дизлайк: трек (и его альтернативные источники) убирается из подборки. Если он играл — сразу следующий.
   removeFromQueue(id: string) {
-    const idx = this.s.queue.indexOf(id)
+    const alts = getTracks().alternativesById.get(id)
+    const ids = new Set(alts ? alts.map((t) => t.id) : [id])
+    const idx = this.s.queue.findIndex((x) => ids.has(x))
     if (idx < 0) return
-    const queue = this.s.queue.filter((x) => x !== id)
+    const queue = this.s.queue.filter((x) => !ids.has(x))
     const isCur = idx === this.s.qi && this.s.status !== "idle" && this.s.previewId == null
     let qi = idx < this.s.qi ? this.s.qi - 1 : this.s.qi
     if (this.pending != null && idx < this.pending) this.pending--
@@ -516,20 +539,37 @@ export function buildQueue(
   tags: string[] = [],
   options?: { dedupe?: boolean; preferred?: TrackSourceKind },
 ) {
-  let list = tracks.filter((t) => !isDisliked(t.id)
-    && intervals.some((i) => t.bpm >= i.from && t.bpm <= i.to)
-    && matchesTrackSource(t, source)
-    && tags.every((tag) => t.tags?.some((value) => value.toLocaleLowerCase("ru") === tag.toLocaleLowerCase("ru"))))
-  if (options?.dedupe) {
-    list = deduplicateTracks(list, options.preferred ?? "yandex")
+  const groups = groupTracksBySong(tracks, options?.preferred ?? "yandex")
+  const filteredGroups = groups.filter((g) => {
+    if (g.variants.some((v) => isDisliked(v.id))) return false
+    if (!intervals.some((i) => g.bpm >= i.from && g.bpm <= i.to)) return false
+    if (!g.variants.some((v) => matchesTrackSource(v, source))) return false
+    if (!tags.every((tag) => g.tags.some((value) => value.toLocaleLowerCase("ru") === tag.toLocaleLowerCase("ru")))) return false
+    return true
+  })
+
+  // Для каждой песни берём подходящий под фильтр источник (или предпочитаемый сервис, если выбраны «Все»)
+  const pickForGroup = (g: (typeof filteredGroups)[number]): Track => {
+    if (source === "yandex" || source === "spotify" || source === "audio") {
+      return g.variants.find((v) => matchesTrackSource(v, source)) ?? g.primary
+    }
+    if (source === "custom") {
+      return g.variants.find((v) => v.custom) ?? g.primary
+    }
+    return g.primary
   }
+
+  let list: Track[] = options?.dedupe === false
+    ? filteredGroups.flatMap((g) => g.variants.filter((v) => matchesTrackSource(v, source)))
+    : filteredGroups.map(pickForGroup)
+
   if (shuffle) {
     for (let i = list.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1))
       ;[list[i], list[j]] = [list[j], list[i]]
     }
   } else {
-    list.sort((a, b) => a.bpm - b.bpm || `${a.artist} ${a.title}`.localeCompare(`${b.artist} ${b.title}`, "ru"))
+    list = [...list].sort((a, b) => a.bpm - b.bpm || `${a.artist} ${a.title}`.localeCompare(`${b.artist} ${b.title}`, "ru"))
   }
   return list.map((t) => t.id)
 }

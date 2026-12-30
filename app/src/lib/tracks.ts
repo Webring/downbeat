@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react"
 import ymDb from "@/data/tracks.json"
 import spotifyDb from "@/data/spotify-tracks.json"
-import { normalizeTags, parseLibrary, serializeLibrary, validateCustomTrack, type Library, type Track } from "./track-data"
+import { buildAlternativesMap, normalizeTags, parseLibrary, serializeLibrary, validateCustomTrack, type Library, type Track } from "./track-data"
 import { setAudioCredentials } from "./audio-source"
 
 export type { AudioAuth, Track, TrackSource } from "./track-data"
@@ -32,7 +32,8 @@ function snapshot() {
     const t = byId.get(id)
     if (t) byId.set(id, { ...t, tags })
   }
-  return { status: "ready" as const, tracks: [...byId.values()], byId, warning }
+  const tracks = [...byId.values()]
+  return { status: "ready" as const, tracks, byId, alternativesById: buildAlternativesMap(tracks), warning }
 }
 let state = snapshot()
 
@@ -64,11 +65,15 @@ export function removeCustomTrack(id: string) {
 
 export function setTrackTags(id: string, value: string) {
   const tags = normalizeTags(value)
-  if (library.tracks.some((t) => t.id === id)) {
-    save({ ...library, tracks: library.tracks.map((t) => t.id === id ? { ...t, tags } : t) })
-  } else {
-    save({ ...library, tags: { ...library.tags, [id]: tags } })
+  const alts = state.alternativesById.get(id)
+  const targetIds = new Set(alts ? alts.map((t) => t.id) : [id])
+  const customIds = new Set(library.tracks.map((t) => t.id))
+  const nextCustomTracks = library.tracks.map((t) => (targetIds.has(t.id) ? { ...t, tags } : t))
+  const nextTags = { ...library.tags }
+  for (const tid of targetIds) {
+    if (!customIds.has(tid)) nextTags[tid] = tags
   }
+  save({ ...library, tracks: nextCustomTracks, tags: nextTags })
 }
 
 export function importLibrary(text: string) {

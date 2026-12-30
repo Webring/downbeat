@@ -36,6 +36,27 @@ export function toggleMark(id: string, mark: Mark) {
   return next[id]
 }
 
+export function getGroupMark(allMarks: Marks, ids: string[]): Mark | undefined {
+  if (ids.some((id) => allMarks[id] === "dislike")) return "dislike"
+  if (ids.some((id) => allMarks[id] === "like")) return "like"
+  return undefined
+}
+
+export function toggleMarkGroup(ids: string[], mark: Mark) {
+  const unique = [...new Set(ids)]
+  if (!unique.length) return undefined
+  const current = getGroupMark(marks, unique)
+  const next = { ...marks }
+  if (current === mark) {
+    for (const id of unique) delete next[id]
+    save(next)
+    return undefined
+  }
+  for (const id of unique) next[id] = mark
+  save(next)
+  return mark
+}
+
 export const getMarks = () => marks
 export const isDisliked = (id: string) => marks[id] === "dislike"
 
