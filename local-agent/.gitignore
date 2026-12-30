@@ -1,0 +1,5 @@
+node_modules
+dist
+src/gui-bundle.generated.ts
+.DS_Store
+*.log

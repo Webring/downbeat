@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react"
 // но остаётся в общем списке треков. Хранится в localStorage этого браузера.
 
 export type Mark = "like" | "dislike"
-type Marks = Record<string, Mark> // ключ — ID трека в Яндекс Музыке
+type Marks = Record<string, Mark> // ключ — ID песни
 
 const KEY = "hustle-player:ym-marks"
 const listeners = new Set<() => void>()

@@ -1,13 +1,16 @@
-import { useRef, useState } from "react"
-import { ChevronLeft, ChevronRight, Crosshair, Download, Pause, Pencil, Play, Plus, Repeat, RotateCcw, Trash2, Upload, Volume2, X } from "lucide-react"
+import { useEffect, useRef, useState } from "react"
+import { ChevronLeft, ChevronRight, Crosshair, Download, HardDrive, Pause, Pencil, Play, Plus, Repeat, RotateCcw, Trash2, Upload, Volume2, X } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Slider } from "@/components/ui/slider"
 import { Switch } from "@/components/ui/switch"
 import { Separator } from "@/components/ui/separator"
+import { LocalTrackPickerDialog } from "@/components/local-track-picker"
 import { cn } from "@/lib/utils"
 import { repeater, useRepeater, type RepeaterState } from "@/lib/repeater"
+import { localPlayer } from "@/lib/local-player"
+import { replaceQuery } from "@/lib/nav"
 import { setSettings, useSettings } from "@/lib/settings"
 
 // 1:05.3
@@ -144,6 +147,31 @@ export function RepeaterPage() {
   const s = useSettings()
   const fileRef = useRef<HTMLInputElement>(null)
   const barRef = useRef<HTMLDivElement>(null)
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [localLoading, setLocalLoading] = useState(false)
+  const [localError, setLocalError] = useState<string | null>(null)
+
+  // Если пришли из локального плеера по /repeater?localTrack=<id>, сразу загружаем файл с устройства
+  useEffect(() => {
+    const trackId = new URLSearchParams(location.search).get("localTrack")
+    if (!trackId) return
+    let cancelled = false
+    setLocalLoading(true)
+    setLocalError(null)
+    void localPlayer.fetchTrackFile(trackId)
+      .then(({ file }) => {
+        if (cancelled) return
+        replaceQuery({ localTrack: null })
+        return repeater.setFile(file)
+      })
+      .catch((err) => {
+        if (!cancelled) setLocalError(err instanceof Error ? err.message : "Не удалось открыть трек с устройства.")
+      })
+      .finally(() => {
+        if (!cancelled) setLocalLoading(false)
+      })
+    return () => { cancelled = true }
+  }, [])
 
   const upload = (
     <input
@@ -170,6 +198,9 @@ export function RepeaterPage() {
         </div>
         {r.source && (
           <div className="flex flex-wrap gap-1">
+            <Button variant="ghost" size="sm" onClick={() => setPickerOpen(true)} className="text-muted-foreground">
+              <HardDrive /> Найти на устройстве
+            </Button>
             <Button variant="ghost" size="sm" onClick={() => fileRef.current?.click()} className="text-muted-foreground">
               <Upload /> Аудио или .repmus
             </Button>
@@ -182,17 +213,20 @@ export function RepeaterPage() {
         )}
       </div>
 
-      {r.notice && <p className="mb-4 text-sm text-destructive" role="alert">{r.notice}</p>}
-      {r.loading && <p className="mb-4 text-sm text-muted-foreground" role="status">Открываем файл…</p>}
+      {(r.notice || localError) && <p className="mb-4 text-sm text-destructive" role="alert">{localError || r.notice}</p>}
+      {(r.loading || localLoading) && <p className="mb-4 text-sm text-muted-foreground" role="status">Открываем файл…</p>}
       {!r.source ? (
         <div className="flex flex-col items-center rounded-2xl border border-dashed px-6 py-16 text-center">
           <Repeat className="size-6 text-muted-foreground" />
           <p className="mt-4 max-w-sm text-sm text-muted-foreground">
-            Загрузите аудиофайл или откройте .repmus с готовой разметкой.
+            Загрузите аудиофайл, выберите трек из локальной библиотеки или откройте .repmus с готовой разметкой.
           </p>
-          <div className="mt-6 flex gap-2">
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
             <Button onClick={() => fileRef.current?.click()}>
               <Upload /> Загрузить файл
+            </Button>
+            <Button variant="outline" onClick={() => setPickerOpen(true)}>
+              <HardDrive /> Найти на устройстве
             </Button>
           </div>
         </div>
@@ -303,6 +337,14 @@ export function RepeaterPage() {
           {!r.error && !r.loading && <Fragments r={r} />}
         </div>
       )}
+      <LocalTrackPickerDialog
+        open={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        onPick={(_track, file) => {
+          setLocalError(null)
+          void repeater.setFile(file)
+        }}
+      />
     </div>
   )
 }

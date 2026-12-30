@@ -2,7 +2,7 @@ import { ExternalLink, ThumbsDown, ThumbsUp } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { toggleMark, type Mark } from "@/lib/marks"
 import { player } from "@/lib/player"
-import { ymTrackUrl } from "@/lib/ym-widget"
+import { trackExternalUrl, type TrackSourceKind } from "@/lib/track-data"
 import type { Track } from "@/lib/tracks"
 
 // Лайк / дизлайк в строке списка. Без оценки кнопки видны при наведении на строку
@@ -35,17 +35,20 @@ export function MarkButtons({ id, mark, className }: { id: string; mark?: Mark; 
   )
 }
 
-// Открыть трек на сайте Яндекс Музыки
-export function OpenInYmButton({ track }: { track: Track }) {
+// Открыть выбранный источник трека на сайте Яндекс Музыки или Spotify
+export function OpenInYmButton({ track, source }: { track: Track; source: TrackSourceKind }) {
+  const href = trackExternalUrl(track, source)
+  if (!href) return null
+  const label = source === "spotify" ? "Открыть в Spotify" : "Открыть в Яндекс Музыке"
   return (
     <a
-      href={ymTrackUrl(track)}
+      href={href}
       target="_blank"
       rel="noreferrer"
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
-      aria-label="Открыть в Яндекс Музыке"
-      title="Открыть в Яндекс Музыке"
+      aria-label={label}
+      title={label}
       className="flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground opacity-0 transition group-hover:opacity-100 pointer-coarse:opacity-100 hover:bg-background hover:text-foreground focus-visible:opacity-100"
     >
       <ExternalLink className="size-3.5" />

@@ -1,0 +1,69 @@
+name: Build Downbeat Deck
+
+# Сборка готовых приложений Downbeat Deck в системный трей (macOS Menu Bar .app.zip, Windows .exe без консоли, Linux).
+# Запускается вручную (workflow_dispatch) или при пуше тега вида deck-v1.2.0 / agent-v1.2.0 — создаёт GitHub Release.
+on:
+  push:
+    tags:
+      - "deck-v*"
+      - "agent-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            cmd: bun run --cwd local-agent build:mac-app-arm64
+            artifact: downbeat-deck-macos-arm64.app.zip
+          - os: macos-15-intel
+            cmd: bun run --cwd local-agent build:mac-app-x64
+            artifact: downbeat-deck-macos-x64.app.zip
+          - os: windows-latest
+            cmd: bun run --cwd local-agent build:win-x64
+            artifact: downbeat-deck-windows-x64.exe
+          - os: ubuntu-latest
+            cmd: bun run --cwd local-agent build:linux-x64
+            artifact: downbeat-deck-linux-x64
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - run: bun install
+      - run: bun run --cwd local-agent test
+      - run: bun run --cwd local-agent typecheck
+      - run: ${{ matrix.cmd }}
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: local-agent/dist/${{ matrix.artifact }}
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/deck-v') || startsWith(github.ref, 'refs/tags/agent-v')
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          VERSION="${GITHUB_REF_NAME#deck-}"
+          VERSION="${VERSION#agent-}"
+          gh release create "${GITHUB_REF_NAME}" artifacts/* \
+            --title "Downbeat Deck ${VERSION}" \
+            --notes "Готовые приложения Downbeat Deck для macOS (иконка в Menu Bar, .app.zip), Windows (иконка в трее без окна консоли, .exe) и Linux."

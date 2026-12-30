@@ -1,6 +1,6 @@
 name: Deploy
 
-# Проверка и сборка на каждый push и pull request; публикация на GitHub Pages — только из main.
+# Проверка и сборка на каждый push и pull request (Bun + TypeScript); публикация на GitHub Pages — только из main.
 on:
   push:
     branches: [main]
@@ -17,22 +17,19 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: app
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-node@v7
+      - uses: oven-sh/setup-bun@v2
         with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: app/package-lock.json
+          bun-version: latest
 
-      - run: npm ci
-      - run: npm run lint
-      - run: npm test
-      - run: npm run build
+      - run: bun install
+      - run: bun run lint
+      - run: bun run test
+      - run: bun run build
+        env:
+          VITE_BASE: /downbeat/
 
       - uses: actions/upload-pages-artifact@v5
         if: github.ref == 'refs/heads/main'

@@ -1,0 +1,17 @@
+{
+  "name": "downbeat",
+  "private": true,
+  "workspaces": [
+    "packages/*",
+    "app",
+    "local-agent"
+  ],
+  "scripts": {
+    "dev": "bun run --cwd app dev",
+    "dev:agent": "bun run --cwd local-agent dev",
+    "build": "bun run --cwd app build",
+    "build:agent:gui": "bun run --cwd local-agent build:gui",
+    "lint": "bun run --cwd app lint",
+    "test": "bun run --cwd local-agent test && bun run --cwd app test"
+  }
+}

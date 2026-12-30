@@ -7,13 +7,14 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "test": "node --test tests/*.test.ts",
+    "test": "bun test tests/*.test.ts",
     "preview": "vite preview",
-    "build:html": "tsc -b && vite build --mode single && node -e \"require('fs').copyFileSync('dist-html/index.html','../index.html')\""
+    "build:html": "tsc -b && vite build --mode single && bun -e \"require('fs').copyFileSync('dist-html/index.html','../index.html')\""
   },
   "dependencies": {
     "@base-ui/react": "^1.9.0",
     "@fontsource-variable/geist": "^5.3.0",
+    "@hustle/shared": "workspace:*",
     "@tailwindcss/vite": "^4.3.3",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
