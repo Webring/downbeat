@@ -65,5 +65,6 @@ jobs:
           VERSION="${GITHUB_REF_NAME#deck-}"
           VERSION="${VERSION#agent-}"
           gh release create "${GITHUB_REF_NAME}" artifacts/* \
+            --repo "${GITHUB_REPOSITORY}" \
             --title "Downbeat Deck ${VERSION}" \
             --notes "Готовые приложения Downbeat Deck для macOS (иконка в Menu Bar, .app.zip), Windows (иконка в трее без окна консоли, .exe) и Linux."
