@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react"
-import { Activity, Download, FolderOpen, FolderPlus, Gauge, Loader2, Pencil, RefreshCw, Repeat, SlidersHorizontal, ThumbsDown, ThumbsUp, Trash2, Volume2 } from "lucide-react"
+import { Activity, Download, ExternalLink, FolderOpen, FolderPlus, Gauge, KeyRound, Loader2, Pencil, RefreshCw, Repeat, SlidersHorizontal, ThumbsDown, ThumbsUp, Trash2, Volume2 } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { Slider } from "@/components/ui/slider"
 import { Input } from "@/components/ui/input"
@@ -11,7 +11,7 @@ import {
 import { selectClass } from "@/components/track-dialog"
 import { cn } from "@/lib/utils"
 import {
-  buildLocalQueue, getLocalToken, localMarkId, localPlayer, useLocalPlayer,
+  buildLocalQueue, getLocalToken, localMarkId, localPlayer, normalizeServerUrl, useLocalPlayer,
   type LocalTrack,
 } from "@/lib/local-player"
 import { intervalsToQuery, setSettings, useSettings, type Interval } from "@/lib/settings"
@@ -149,9 +149,13 @@ function LocalAgentDialog({ open, onClose, onLibraryChanged }: {
   const lp = useLocalPlayer()
   const [serverInput, setServerInput] = useState(s.localServerUrl)
   const [tokenInput, setTokenInput] = useState(() => getLocalToken())
+  const [showTokenField, setShowTokenField] = useState(() => Boolean(getLocalToken()))
   const [newFolder, setNewFolder] = useState("")
   const [folderError, setFolderError] = useState<string | null>(null)
   const [folderBusy, setFolderBusy] = useState(false)
+
+  const agentPanelUrl = normalizeServerUrl(serverInput)
+  const tokenFieldVisible = showTokenField || lp.authRequired || Boolean(tokenInput.trim())
 
   const handleConnect = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -214,20 +218,73 @@ function LocalAgentDialog({ open, onClose, onLibraryChanged }: {
               </div>
               <Input value={serverInput} onChange={(e) => setServerInput(e.target.value)} placeholder={DEFAULT_AGENT_URL} />
             </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-medium text-muted-foreground">Токен доступа (если задан)</label>
-              <Input type="password" value={tokenInput} onChange={(e) => setTokenInput(e.target.value)} placeholder="необязательно" autoComplete="off" />
-            </div>
+
+            {tokenFieldVisible ? (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-medium text-muted-foreground">
+                    Токен доступа {lp.authRequired ? "(требуется)" : "(необязательно)"}
+                  </label>
+                  <a
+                    href={`${agentPanelUrl}/#token`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs text-muted-foreground underline underline-offset-4 hover:text-foreground"
+                  >
+                    Где взять токен?
+                    <ExternalLink className="size-3" />
+                  </a>
+                </div>
+                <Input
+                  type="password"
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  placeholder="Вставьте токен из панели агента или трея"
+                  autoComplete="off"
+                />
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  Создать или скопировать токен можно в{" "}
+                  <a href={`${agentPanelUrl}/#token`} target="_blank" rel="noreferrer" className="underline underline-offset-4 hover:text-foreground">
+                    панели агента
+                  </a>{" "}
+                  или через иконку в трее → «Скопировать токен доступа».
+                </p>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                <span>На этом компьютере токен не нужен.</span>
+                <button
+                  type="button"
+                  onClick={() => setShowTokenField(true)}
+                  className="inline-flex items-center gap-1 font-medium text-foreground underline underline-offset-4 hover:opacity-80"
+                >
+                  <KeyRound className="size-3" />
+                  Ввести токен
+                </button>
+              </div>
+            )}
+
             {lp.connectionError && <p role="alert" className="text-xs text-destructive">{lp.connectionError}</p>}
             <div className="flex flex-wrap gap-2">
               <Button type="submit" size="sm" disabled={lp.connection === "connecting"}>
                 {lp.connection === "connecting" ? "Подключение…" : lp.connection === "connected" ? "Переподключить" : "Подключиться"}
               </Button>
               {lp.connection === "connected" && (
-                <Button type="button" variant="outline" size="sm" onClick={() => void localPlayer.rescan().then(onLibraryChanged)} disabled={lp.rescanning}>
-                  <RefreshCw className={cn("size-3.5", lp.rescanning && "animate-spin")} />
-                  Пересканировать папки
-                </Button>
+                <>
+                  <Button type="button" variant="outline" size="sm" onClick={() => void localPlayer.rescan().then(onLibraryChanged)} disabled={lp.rescanning}>
+                    <RefreshCw className={cn("size-3.5", lp.rescanning && "animate-spin")} />
+                    Пересканировать
+                  </Button>
+                  <a
+                    href={`${agentPanelUrl}/${tokenInput.trim() ? `?token=${encodeURIComponent(tokenInput.trim())}` : ""}`}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex h-8 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                  >
+                    <ExternalLink className="size-3.5" />
+                    Панель агента
+                  </a>
+                </>
               )}
             </div>
           </form>

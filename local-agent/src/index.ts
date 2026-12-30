@@ -50,7 +50,7 @@ if (args.help) {
   --dir <путь>       Папка с музыкой (можно указать несколько раз)
   --port <число>     Порт HTTP-сервера (по умолчанию 4123)
   --host <адрес>     Хост (по умолчанию 127.0.0.1; 0.0.0.0 для доступа по локальной сети)
-  --token <секрет>   Необязательный токен доступа
+  --token <секрет>   Необязательный токен доступа (или включите его в панели управления)
   --data-dir <путь>  Папка для кеша и настроек
   --open             Открыть окно управления в браузере при запуске
   --no-open          Не открывать браузер при запуске
@@ -61,6 +61,13 @@ if (args.help) {
 
 const store = new AgentStore(args.dataDir, args.dirs.length ? args.dirs : undefined)
 const scanner = new LibraryScanner(store)
+
+const cliToken = args.token?.trim() || null
+const getActiveToken = (): string | null => cliToken ?? store.config.token ?? null
+const setActiveToken = (next: string | null) => {
+  if (cliToken) return
+  store.setToken(next)
+}
 
 console.log("Сканирование локальной музыки...")
 const tracks = await scanner.scan()
@@ -78,8 +85,12 @@ try {
   server = startAgentServer({
     host: args.host,
     port: args.port,
-    token: args.token,
+    getToken: getActiveToken,
+    setToken: setActiveToken,
+    tokenLockedByCli: Boolean(cliToken),
+    configPath: store.configFile,
     scanner,
+    onLibraryChanged: () => tray?.updateTip(scanner.tracks.length),
     onShutdown: shutdown,
   })
 } catch (err) {
@@ -89,33 +100,48 @@ try {
 }
 
 const guiHost = args.host === "0.0.0.0" ? "127.0.0.1" : args.host
-const guiUrl = `http://${guiHost}:${server.port}/${args.token ? `?token=${encodeURIComponent(args.token)}` : ""}`
+const buildGuiUrl = (hash = "") => {
+  const t = getActiveToken()
+  return `http://${guiHost}:${server.port}/${t ? `?token=${encodeURIComponent(t)}` : ""}${hash}`
+}
 
 if (!args.noTray && process.platform === "win32") {
-  tray = startWindowsTray(tracks.length, (action) => {
-    if (action === "open-player") openBrowser(WEB_PLAYER_URL)
-    else if (action === "open-gui") openBrowser(guiUrl)
-    else if (action === "pick-folder") {
-      void pickFolderNative().then((dir) => (dir ? scanner.addFolder(dir) : undefined)).catch(() => {})
-    } else if (action === "rescan") {
-      void scanner.scan().catch(() => {})
-    } else if (action === "quit") {
-      shutdown()
-    }
-  })
+  tray = startWindowsTray(
+    () => ({ trackCount: scanner.tracks.length, hasToken: Boolean(getActiveToken()) }),
+    (action) => {
+      if (action === "open-player") openBrowser(WEB_PLAYER_URL)
+      else if (action === "open-gui") openBrowser(buildGuiUrl())
+      else if (action === "open-token-settings") openBrowser(buildGuiUrl("#token"))
+      else if (action === "copy-token") {
+        const t = getActiveToken()
+        if (t) tray?.copyText(t)
+      } else if (action === "pick-folder") {
+        void pickFolderNative()
+          .then((dir) => (dir ? scanner.addFolder(dir) : undefined))
+          .then(() => tray?.updateTip(scanner.tracks.length))
+          .catch(() => {})
+      } else if (action === "rescan") {
+        void scanner.scan()
+          .then(() => tray?.updateTip(scanner.tracks.length))
+          .catch(() => {})
+      } else if (action === "quit") {
+        shutdown()
+      }
+    },
+  )
 }
 
 process.on("SIGINT", shutdown)
 process.on("SIGTERM", shutdown)
 
 console.log("")
-console.log(`Hustle Local Agent работает: ${guiUrl}`)
+console.log(`Hustle Local Agent работает: ${buildGuiUrl()}`)
 console.log(`Папки (${scanner.folders.length}): ${scanner.folders.length ? scanner.folders.join(", ") : "не выбраны — выберите в окне управления"}`)
 console.log(`Найдено треков: ${tracks.length}`)
-if (args.token) console.log("Авторизация по токену: включена")
+if (getActiveToken()) console.log("Авторизация по токену: включена")
 
 // Если запущен системный трей (Windows), живём тихо в трее и открываем браузер только при --open или если папок ещё нет.
 // Без трея — открываем окно управления в браузере (если не передан --no-open).
 if (!args.noOpen && (args.forceOpen || !tray || scanner.folders.length === 0)) {
-  openBrowser(guiUrl)
+  openBrowser(buildGuiUrl())
 }

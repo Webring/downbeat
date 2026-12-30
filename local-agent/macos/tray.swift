@@ -6,6 +6,7 @@ import Cocoa
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var statusTitleItem: NSMenuItem!
+    private var tokenItem: NSMenuItem!
     private var coreProcess: Process?
     private let port = ProcessInfo.processInfo.environment["PORT"] ?? "4123"
     private let playerUrl = "https://webring.github.io/hustle-music/local"
@@ -18,6 +19,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         stopCoreAgent()
+    }
+
+    private func readActiveToken() -> String? {
+        if let env = ProcessInfo.processInfo.environment["HUSTLE_TOKEN"], !env.isEmpty {
+            return env
+        }
+        let appSupport = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        guard let cfgUrl = appSupport?.appendingPathComponent("hustle-local-agent/config.json"),
+              let data = try? Data(contentsOf: cfgUrl),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let token = json["token"] as? String,
+              !token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return nil
+        }
+        return token.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private func guiUrl(hash: String = "") -> URL? {
+        if let token = readActiveToken(),
+           let encoded = token.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            return URL(string: "\(baseUrl)/?token=\(encoded)\(hash)")
+        }
+        return URL(string: "\(baseUrl)/\(hash)")
     }
 
     private func setupStatusBar() {
@@ -44,7 +68,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         openPlayerItem.target = self
         menu.addItem(openPlayerItem)
 
-        let openGuiItem = NSMenuItem(title: "Папки и BPM…", action: #selector(openGui), keyEquivalent: "")
+        let openGuiItem = NSMenuItem(title: "Панель управления (папки, BPM, токен)…", action: #selector(openGui), keyEquivalent: "")
         openGuiItem.target = self
         menu.addItem(openGuiItem)
 
@@ -52,9 +76,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         pickFolderItem.target = self
         menu.addItem(pickFolderItem)
 
-        let rescanItem = NSMenuItem(title: "Пересканировать", action: #selector(rescan), keyEquivalent: "r")
+        let rescanItem = NSMenuItem(title: "Пересканировать папки", action: #selector(rescan), keyEquivalent: "r")
         rescanItem.target = self
         menu.addItem(rescanItem)
+
+        menu.addItem(NSMenuItem.separator())
+
+        tokenItem = NSMenuItem(title: "Токен доступа: выключен (настроить…)", action: #selector(handleTokenItem), keyEquivalent: "")
+        tokenItem.target = self
+        menu.addItem(tokenItem)
 
         menu.addItem(NSMenuItem.separator())
 
@@ -66,6 +96,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func menuWillOpen(_ menu: NSMenu) {
+        tokenItem.title = readActiveToken() != nil
+            ? "Скопировать токен доступа"
+            : "Токен доступа: выключен (настроить…)"
         refreshHealth()
     }
 
@@ -118,6 +151,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let url = URL(string: "\(baseUrl)\(path)") else { return }
         var req = URLRequest(url: url)
         req.httpMethod = "POST"
+        if let token = readActiveToken() {
+            req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        }
         URLSession.shared.dataTask(with: req) { _, _, _ in
             self.refreshHealth()
         }.resume()
@@ -128,7 +164,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func openGui() {
-        if let url = URL(string: "\(baseUrl)/") { NSWorkspace.shared.open(url) }
+        if let url = guiUrl() { NSWorkspace.shared.open(url) }
+    }
+
+    @objc private func handleTokenItem() {
+        if let token = readActiveToken() {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(token, forType: .string)
+        } else if let url = guiUrl(hash: "#token") {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     @objc private func pickFolder() {

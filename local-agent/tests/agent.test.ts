@@ -6,7 +6,15 @@ import { parseFilenameMeta } from "../src/metadata"
 import { LibraryScanner } from "../src/scanner"
 import { startAgentServer } from "../src/server"
 import { AgentStore } from "../src/store"
-import { encodePowerShellUtf16 } from "../src/tray"
+import {
+  buildNotifyIconDataW,
+  buildPlayIconDib,
+  buildWndClassExW,
+  formatTracksCount,
+  NOTIFYICONDATAW_SIZE_X64,
+  toUtf16Z,
+  WNDCLASSEXW_SIZE_X64,
+} from "../src/tray"
 
 // Минимальный валидный WAV-файл (0.25 сек тишины, 8 кГц моно 8-bit)
 function makeWav(seconds = 0.25, sampleRate = 8000): Uint8Array {
@@ -148,16 +156,105 @@ describe("local-agent HTTP API", () => {
     }
   })
 
-  test("GET / и /gui.js отдают встроенный интерфейс управления и кодирование трея корректно", async () => {
+  test("GET / и /gui.js отдают встроенный интерфейс управления с блоком токена", async () => {
     const html = await fetch(`${baseUrl}/`)
     expect(html.status).toBe(200)
-    expect(await html.text()).toContain("Hustle Local Agent")
+    const htmlText = await html.text()
+    expect(htmlText).toContain("Hustle Local Agent")
+    expect(htmlText).toContain("Доступ по токену")
 
     const js = await fetch(`${baseUrl}/gui.js`)
     expect(js.status).toBe(200)
     expect((await js.text()).length).toBeGreaterThan(1000)
+  })
 
-    const encoded = encodePowerShellUtf16("test")
-    expect(Buffer.from(encoded, "base64").toString("utf16le")).toBe("test")
+  test("POST /api/token включает, сохраняет в config.json и отключает токен на лету", async () => {
+    const tokDir = join(tmpRoot, "tok-data")
+    const tokStore = new AgentStore(tokDir, [musicDir])
+    const tokScanner = new LibraryScanner(tokStore)
+    await tokScanner.scan()
+    const tokServer = startAgentServer({
+      host: "127.0.0.1",
+      port: 0,
+      getToken: () => tokStore.config.token ?? null,
+      setToken: (t) => tokStore.setToken(t),
+      configPath: tokStore.configFile,
+      scanner: tokScanner,
+    })
+    try {
+      const url = `http://127.0.0.1:${tokServer.port}`
+      const before = (await (await fetch(`${url}/api/token`)).json()) as { enabled: boolean; token: string | null }
+      expect(before.enabled).toBe(false)
+      expect(before.token).toBeNull()
+
+      const genRes = await fetch(`${url}/api/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "generate" }),
+      })
+      expect(genRes.status).toBe(200)
+      const generated = (await genRes.json()) as { enabled: boolean; token: string }
+      expect(generated.enabled).toBe(true)
+      expect(generated.token.length).toBeGreaterThanOrEqual(16)
+
+      // Без токена теперь 401
+      expect((await fetch(`${url}/api/tracks`)).status).toBe(401)
+      // С токеном — 200
+      expect((await fetch(`${url}/api/tracks`, { headers: { Authorization: `Bearer ${generated.token}` } })).status).toBe(200)
+
+      // Перечитываем store с диска — токен сохранился
+      const reloaded = new AgentStore(tokDir)
+      expect(reloaded.config.token).toBe(generated.token)
+
+      // Отключаем токен
+      const offRes = await fetch(`${url}/api/token`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${generated.token}` },
+        body: JSON.stringify({ action: "disable" }),
+      })
+      expect(offRes.status).toBe(200)
+      expect((await fetch(`${url}/api/tracks`)).status).toBe(200)
+    } finally {
+      tokServer.stop(true)
+    }
+  })
+
+  test("нативные Win32 структуры трея (x64) и иконка Play собираются с корректными смещениями", () => {
+    const wc = buildWndClassExW({ wndProcPtr: 0x11223344n, hInstance: 0x5566n, classNamePtr: 0x7788n })
+    expect(wc.byteLength).toBe(WNDCLASSEXW_SIZE_X64)
+    const wcView = new DataView(wc.buffer)
+    expect(wcView.getUint32(0, true)).toBe(80)
+    expect(wcView.getBigUint64(8, true)).toBe(0x11223344n)
+    expect(wcView.getBigUint64(24, true)).toBe(0x5566n)
+    expect(wcView.getBigUint64(64, true)).toBe(0x7788n)
+
+    const nid = buildNotifyIconDataW({ hwnd: 0xaaabbbn, hIcon: 0xcccdddn, tip: "Hustle Трей" })
+    expect(nid.byteLength).toBe(NOTIFYICONDATAW_SIZE_X64)
+    const nidView = new DataView(nid.buffer)
+    expect(nidView.getUint32(0, true)).toBe(976)
+    expect(nidView.getBigUint64(8, true)).toBe(0xaaabbbn)
+    expect(nidView.getUint32(20, true)).toBe(0x07)
+    expect(nidView.getBigUint64(32, true)).toBe(0xcccdddn)
+    expect(Buffer.from(nid.subarray(40, 40 + 22)).toString("utf16le")).toBe("Hustle Трей")
+
+    const dib = buildPlayIconDib(32)
+    expect(dib.byteLength).toBe(40 + 32 * 32 * 4 + 32 * 4)
+    const dibView = new DataView(dib.buffer)
+    expect(dibView.getUint32(0, true)).toBe(40)
+    expect(dibView.getInt32(4, true)).toBe(32)
+    expect(dibView.getInt32(8, true)).toBe(64)
+    // Угол (0,0) прозрачный, центр треугольника (16,16) белый непрозрачный
+    const cornerOff = 40 + (31 * 32 + 0) * 4
+    expect(dib[cornerOff + 3]).toBe(0)
+    const centerOff = 40 + (15 * 32 + 16) * 4
+    expect(dib[centerOff]).toBe(255)
+    expect(dib[centerOff + 1]).toBe(255)
+    expect(dib[centerOff + 2]).toBe(255)
+    expect(dib[centerOff + 3]).toBe(255)
+
+    expect(toUtf16Z("ok").toString("utf16le")).toBe("ok\0")
+    expect(formatTracksCount(1)).toBe("1 трек")
+    expect(formatTracksCount(3)).toBe("3 трека")
+    expect(formatTracksCount(12)).toBe("12 треков")
   })
 })

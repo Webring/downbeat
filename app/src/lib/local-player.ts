@@ -185,7 +185,7 @@ class LocalPlayer {
           connection: "error",
           health,
           authRequired: true,
-          connectionError: "Агент требует токен доступа. Введите токен, указанный при запуске --token.",
+          connectionError: `Агент требует токен доступа. Скопируйте его через иконку в трее («Скопировать токен доступа») или в панели агента (${url}).`,
         })
         return false
       }

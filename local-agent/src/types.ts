@@ -19,6 +19,7 @@ export type CachedTrackMeta = {
 
 export type AgentConfig = {
   folders: string[]
+  token?: string | null
 }
 
 export type HealthResponse = LocalHealth

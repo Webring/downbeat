@@ -6,9 +6,18 @@ import type { LocalTrack } from "@hustle/shared/local"
 
 const WEB_APP = "https://webring.github.io/hustle-music"
 
+type TokenInfo = {
+  enabled: boolean
+  token: string | null
+  lockedByCli: boolean
+  configPath: string
+}
+
 type State = {
   tracks: LocalTrack[]
   folders: string[]
+  tokenInfo: TokenInfo
+  needsAuth: boolean
   q: string
   onlyNoBpm: boolean
   detectingId: string | null
@@ -22,6 +31,8 @@ type State = {
 const state: State = {
   tracks: [],
   folders: [],
+  tokenInfo: { enabled: false, token: null, lockedByCli: false, configPath: "" },
+  needsAuth: false,
   q: "",
   onlyNoBpm: false,
   detectingId: null,
@@ -32,12 +43,21 @@ const state: State = {
   message: "",
 }
 
-const tokenParam = new URLSearchParams(location.search).get("token") || ""
+let activeToken = new URLSearchParams(location.search).get("token") || ""
+
+const syncUrlToken = (token: string) => {
+  activeToken = token
+  const url = new URL(location.href)
+  if (token) url.searchParams.set("token", token)
+  else url.searchParams.delete("token")
+  history.replaceState(null, "", url.pathname + url.search + url.hash)
+}
+
 const headers = (json = false): HeadersInit => ({
-  ...(tokenParam ? { Authorization: `Bearer ${tokenParam}` } : {}),
+  ...(activeToken ? { Authorization: `Bearer ${activeToken}` } : {}),
   ...(json ? { "Content-Type": "application/json" } : {}),
 })
-const withToken = (url: string) => (tokenParam ? `${url}?token=${encodeURIComponent(tokenParam)}` : url)
+const withToken = (url: string) => (activeToken ? `${url}?token=${encodeURIComponent(activeToken)}` : url)
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const fmtDur = (ms: number | null) => {
@@ -78,14 +98,29 @@ async function detectBpmForTrack(trackId: string): Promise<{ bpm: number; weak: 
 }
 
 async function loadAll() {
-  const res = await fetch("/api/tracks", { headers: headers() })
-  if (!res.ok) {
-    setMsg("Не удалось получить список треков (проверьте токен).", true)
+  const [tracksRes, tokenRes] = await Promise.all([
+    fetch("/api/tracks", { headers: headers() }),
+    fetch("/api/token", { headers: headers() }),
+  ])
+
+  if (tracksRes.status === 401 || tokenRes.status === 401) {
+    state.needsAuth = true
+    render()
     return
   }
-  const data = (await res.json()) as { tracks: LocalTrack[]; folders: string[] }
+
+  if (!tracksRes.ok) {
+    setMsg("Не удалось получить список треков.", true)
+    return
+  }
+
+  state.needsAuth = false
+  const data = (await tracksRes.json()) as { tracks: LocalTrack[]; folders: string[] }
   state.tracks = data.tracks
   state.folders = data.folders
+  if (tokenRes.ok) {
+    state.tokenInfo = (await tokenRes.json()) as TokenInfo
+  }
   render()
 }
 
@@ -93,7 +128,49 @@ function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c] || c))
 }
 
+function renderTokenSection() {
+  const info = state.tokenInfo
+  const badge = $<HTMLSpanElement>("token-badge")
+  const offBox = $<HTMLDivElement>("token-off-box")
+  const onBox = $<HTMLDivElement>("token-on-box")
+  const valInput = $<HTMLInputElement>("token-value")
+  const regenBtn = $<HTMLButtonElement>("token-regen")
+  const disableBtn = $<HTMLButtonElement>("token-disable")
+  const hint = $<HTMLParagraphElement>("token-hint")
+
+  if (info.enabled && info.token) {
+    badge.textContent = info.lockedByCli ? "Включён (--token)" : "Включён"
+    badge.className = "badge on"
+    offBox.classList.add("hidden")
+    onBox.classList.remove("hidden")
+    valInput.value = info.token
+    regenBtn.disabled = info.lockedByCli
+    disableBtn.disabled = info.lockedByCli
+    hint.textContent = info.lockedByCli
+      ? "Токен задан параметром запуска --token. Чтобы изменить или отключить его, перезапустите агент без --token."
+      : "Вставьте этот токен в Hustle Player → «Локальный плеер» → «Настройки». Токен также можно скопировать из меню иконки в трее."
+  } else {
+    badge.textContent = "Выключен"
+    badge.className = "badge"
+    offBox.classList.remove("hidden")
+    onBox.classList.add("hidden")
+  }
+}
+
 function render() {
+  const authGate = $<HTMLElement>("auth-gate")
+  const mainPanels = $<HTMLDivElement>("main-panels")
+  if (state.needsAuth) {
+    authGate.classList.remove("hidden")
+    mainPanels.classList.add("hidden")
+    $<HTMLSpanElement>("stats").textContent = "Требуется токен доступа"
+    return
+  }
+  authGate.classList.add("hidden")
+  mainPanels.classList.remove("hidden")
+
+  renderTokenSection()
+
   const noBpmCount = state.tracks.filter((t) => t.bpm == null).length
   $<HTMLSpanElement>("stats").textContent = `Треков: ${state.tracks.length} · Без BPM: ${noBpmCount} · Папок: ${state.folders.length}`
 
@@ -151,6 +228,57 @@ function render() {
 }
 
 // ---------- события ----------
+$<HTMLFormElement>("auth-form").addEventListener("submit", async (e) => {
+  e.preventDefault()
+  const input = $<HTMLInputElement>("auth-token-input")
+  const val = input.value.trim()
+  if (!val) return
+  syncUrlToken(val)
+  setMsg("")
+  await loadAll()
+  if (state.needsAuth) setMsg("Неверный токен доступа.", true)
+})
+
+async function updateToken(action: "generate" | "disable") {
+  const res = await fetch("/api/token", {
+    method: "POST",
+    headers: headers(true),
+    body: JSON.stringify({ action }),
+  })
+  const data = (await res.json()) as TokenInfo & { error?: string }
+  if (!res.ok) {
+    setMsg(data.error || "Не удалось изменить настройки токена.", true)
+    return
+  }
+  state.tokenInfo = data
+  syncUrlToken(data.token || "")
+  renderTokenSection()
+  setMsg(data.enabled ? "Токен доступа создан и сохранён. Скопируйте его для подключения." : "Защита по токену отключена.")
+}
+
+$<HTMLButtonElement>("token-enable").addEventListener("click", () => void updateToken("generate"))
+$<HTMLButtonElement>("token-regen").addEventListener("click", () => {
+  if (!confirm("Создать новый токен? Старый перестанет работать.")) return
+  void updateToken("generate")
+})
+$<HTMLButtonElement>("token-disable").addEventListener("click", () => {
+  if (!confirm("Отключить авторизацию по токену?")) return
+  void updateToken("disable")
+})
+$<HTMLButtonElement>("token-copy").addEventListener("click", async () => {
+  const token = state.tokenInfo.token
+  if (!token) return
+  try {
+    await navigator.clipboard.writeText(token)
+    setMsg("Токен скопирован в буфер обмена.")
+  } catch {
+    const input = $<HTMLInputElement>("token-value")
+    input.select()
+    document.execCommand("copy")
+    setMsg("Токен скопирован.")
+  }
+})
+
 $<HTMLButtonElement>("pick-folder").addEventListener("click", async () => {
   setMsg("Открываем диалог выбора папки…")
   const res = await fetch("/api/pick-folder", { method: "POST", headers: headers() })

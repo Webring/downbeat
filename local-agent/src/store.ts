@@ -42,7 +42,7 @@ function writeJson(file: string, data: unknown) {
 
 export class AgentStore {
   readonly dataDir: string
-  private readonly configFile: string
+  readonly configFile: string
   private readonly overridesFile: string
   private readonly cacheFile: string
 
@@ -63,10 +63,17 @@ export class AgentStore {
       : saved.folders.length
         ? saved.folders
         : defaultMusicFolders()
+    const token = typeof saved.token === "string" && saved.token.trim() ? saved.token.trim() : null
 
-    this.config = { folders }
+    this.config = { folders, token }
     this.overrides = readJson<Record<string, TrackOverride>>(this.overridesFile, {})
     this.cache = readJson<Record<string, CachedTrackMeta>>(this.cacheFile, {})
+  }
+
+  setToken(token: string | null) {
+    const clean = typeof token === "string" && token.trim() ? token.trim() : null
+    this.config.token = clean
+    this.saveConfig()
   }
 
   saveConfig() {

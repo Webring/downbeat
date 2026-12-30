@@ -28,7 +28,10 @@ export function renderGuiHtml(host: string, port: number): string {
   .btn.danger { color: #dc2626; }
   .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); padding: 4px 8px; font-size: 12px; }
   .btn.sm { padding: 5px 10px; font-size: 12px; }
-  input[type="text"], input[type="search"], input[type="number"] { border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+  input[type="text"], input[type="search"], input[type="number"], input[type="password"] { border: 1px solid var(--border); background: var(--bg); color: var(--fg); border-radius: 8px; padding: 7px 10px; font-size: 13px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border); font-size: 12px; color: var(--muted); }
+  .badge.on { border-color: #10b981; color: #10b981; }
   .folder-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 6px; font-size: 12px; }
   .folder-row code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .msg { padding: 10px 12px; border-radius: 10px; font-size: 13px; margin-bottom: 14px; border: 1px solid var(--border); background: var(--card); }
@@ -64,31 +67,68 @@ export function renderGuiHtml(host: string, port: number): string {
 
   <div id="msg" class="msg hidden" role="status"></div>
 
-  <section class="card">
-    <h2>Папки с музыкой</h2>
-    <div id="folders"></div>
-    <form id="add-folder-form" class="row" style="margin-top: 10px;">
-      <button type="button" class="btn primary" id="pick-folder">Выбрать папку…</button>
-      <input id="folder-input" type="text" placeholder="Или вставьте путь к папке вручную" style="flex: 1; min-width: 220px;" />
-      <button type="submit" class="btn">Добавить</button>
+  <section id="auth-gate" class="card hidden">
+    <h2>Требуется токен доступа</h2>
+    <p class="muted" style="margin: 0 0 12px;">
+      Этот агент защищён токеном. Нажмите на иконку Hustle Local Agent в трее и выберите «Скопировать токен доступа» или откройте панель управления из меню трея.
+    </p>
+    <form id="auth-form" class="row">
+      <input id="auth-token-input" class="mono" type="password" placeholder="Вставьте токен доступа" style="flex: 1; min-width: 220px;" autocomplete="off" />
+      <button type="submit" class="btn primary">Войти</button>
     </form>
   </section>
 
-  <section class="card">
-    <div class="row" style="justify-content: space-between; margin-bottom: 10px;">
-      <h2 style="margin: 0;">Треки и BPM</h2>
-      <button class="btn sm" id="batch-bpm" disabled>Определить BPM</button>
-    </div>
-    <div class="row">
-      <input id="search" type="search" placeholder="Поиск по названию, артисту, папке…" style="flex: 1; min-width: 220px;" />
-      <label class="row muted" style="gap: 6px; cursor: pointer;">
-        <input id="only-no-bpm" type="checkbox" /> Только без BPM
-      </label>
-    </div>
-    <table>
-      <tbody id="tracks-body"></tbody>
-    </table>
-  </section>
+  <div id="main-panels">
+    <section class="card">
+      <h2>Папки с музыкой</h2>
+      <div id="folders"></div>
+      <form id="add-folder-form" class="row" style="margin-top: 10px;">
+        <button type="button" class="btn primary" id="pick-folder">Выбрать папку…</button>
+        <input id="folder-input" type="text" placeholder="Или вставьте путь к папке вручную" style="flex: 1; min-width: 220px;" />
+        <button type="submit" class="btn">Добавить</button>
+      </form>
+    </section>
+
+    <section id="token" class="card">
+      <div class="row" style="justify-content: space-between; margin-bottom: 8px;">
+        <h2 style="margin: 0;">Доступ по токену (необязательно)</h2>
+        <span id="token-badge" class="badge">Выключен</span>
+      </div>
+      <p class="muted" style="margin: 0 0 12px;">
+        На этом компьютере (<code>127.0.0.1</code>) токен не нужен — можно оставить выключенным. Включите его, если запускаете агент для доступа с телефона или других устройств в сети.
+      </p>
+      <div id="token-off-box" class="row">
+        <button type="button" class="btn" id="token-enable">Включить и создать токен</button>
+      </div>
+      <div id="token-on-box" class="hidden">
+        <div class="row">
+          <input id="token-value" class="mono" type="text" readonly style="flex: 1; min-width: 220px;" />
+          <button type="button" class="btn primary" id="token-copy">Скопировать</button>
+          <button type="button" class="btn" id="token-regen">Пересоздать</button>
+          <button type="button" class="btn danger" id="token-disable">Отключить</button>
+        </div>
+        <p id="token-hint" class="muted" style="margin: 8px 0 0; font-size: 12px;">
+          Вставьте этот токен в Hustle Player → «Локальный плеер» → «Настройки». Токен также можно скопировать из меню иконки в трее.
+        </p>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="row" style="justify-content: space-between; margin-bottom: 10px;">
+        <h2 style="margin: 0;">Треки и BPM</h2>
+        <button class="btn sm" id="batch-bpm" disabled>Определить BPM</button>
+      </div>
+      <div class="row">
+        <input id="search" type="search" placeholder="Поиск по названию, артисту, папке…" style="flex: 1; min-width: 220px;" />
+        <label class="row muted" style="gap: 6px; cursor: pointer;">
+          <input id="only-no-bpm" type="checkbox" /> Только без BPM
+        </label>
+      </div>
+      <table>
+        <tbody id="tracks-body"></tbody>
+      </table>
+    </section>
+  </div>
 </main>
 <script src="/gui.js"></script>
 </body>

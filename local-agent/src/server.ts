@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto"
 import { audioMimeType, readCoverArt } from "./metadata"
 import { LibraryScanner, stripPrivate } from "./scanner"
 import { renderGuiHtml } from "./gui"
@@ -7,11 +8,20 @@ import type { HealthResponse, TrackOverride } from "./types"
 
 const VERSION = "1.2.0"
 
+export function generateAccessToken(): string {
+  return randomBytes(18).toString("base64url")
+}
+
 export type ServerOptions = {
   host: string
   port: number
   token?: string
+  getToken?: () => string | null
+  setToken?: (token: string | null) => void
+  tokenLockedByCli?: boolean
+  configPath?: string
   scanner: LibraryScanner
+  onLibraryChanged?: () => void
   onShutdown?: () => void
 }
 
@@ -61,7 +71,12 @@ function parseRange(rangeHeader: string, size: number): { start: number; end: nu
 }
 
 export function startAgentServer(options: ServerOptions) {
-  const { host, port, token, scanner, onShutdown } = options
+  const { host, port, scanner, onShutdown, onLibraryChanged } = options
+  let inlineToken: string | null = options.token?.trim() || null
+  const tokenLockedByCli = Boolean(options.tokenLockedByCli)
+  const getToken = options.getToken ?? (() => inlineToken)
+  const setToken = options.setToken ?? ((next: string | null) => { inlineToken = next })
+  const configPath = options.configPath ?? ""
   const coverCache = new Map<string, { data: Uint8Array; format: string } | null>()
 
   const server: ReturnType<typeof Bun.serve> = Bun.serve({
@@ -87,6 +102,8 @@ export function startAgentServer(options: ServerOptions) {
         return new Response(GUI_CLIENT_JS, { headers: h })
       }
 
+      const activeToken = getToken() || undefined
+
       if (path === "/api/health" && req.method === "GET") {
         const body: HealthResponse = {
           ok: true,
@@ -95,7 +112,7 @@ export function startAgentServer(options: ServerOptions) {
           platform: process.platform,
           host,
           port: server.port ?? port,
-          authRequired: Boolean(token),
+          authRequired: Boolean(activeToken),
           folders: scanner.folders,
           trackCount: scanner.tracks.length,
           scanning: scanner.scanning,
@@ -104,8 +121,46 @@ export function startAgentServer(options: ServerOptions) {
         return jsonResponse(req, body)
       }
 
-      if (!isAuthorized(req, url, token)) {
+      if (!isAuthorized(req, url, activeToken)) {
         return jsonResponse(req, { error: "Требуется токен доступа." }, 401)
+      }
+
+      if (path === "/api/token") {
+        if (req.method === "GET") {
+          return jsonResponse(req, {
+            enabled: Boolean(activeToken),
+            token: activeToken ?? null,
+            lockedByCli: tokenLockedByCli,
+            configPath,
+          })
+        }
+        if (req.method === "POST") {
+          if (tokenLockedByCli) {
+            return jsonResponse(req, { error: "Токен задан через параметр запуска --token и не может быть изменён в панели." }, 400)
+          }
+          try {
+            const body = (await req.json()) as { action?: string; token?: string | null }
+            let next: string | null
+            if (body.action === "generate") {
+              next = generateAccessToken()
+            } else if (body.action === "disable") {
+              next = null
+            } else if (typeof body.token === "string") {
+              next = body.token.trim() || null
+            } else {
+              return jsonResponse(req, { error: "Некорректный запрос для токена." }, 400)
+            }
+            setToken(next)
+            return jsonResponse(req, {
+              enabled: Boolean(next),
+              token: next,
+              lockedByCli: false,
+              configPath,
+            })
+          } catch {
+            return jsonResponse(req, { error: "Некорректный JSON." }, 400)
+          }
+        }
       }
 
       if (path === "/api/tracks" && req.method === "GET") {
@@ -135,6 +190,7 @@ export function startAgentServer(options: ServerOptions) {
       if (path === "/api/rescan" && req.method === "POST") {
         coverCache.clear()
         await scanner.scan()
+        onLibraryChanged?.()
         return jsonResponse(req, { trackCount: scanner.tracks.length, scannedAt: scanner.scannedAt })
       }
 
@@ -143,6 +199,7 @@ export function startAgentServer(options: ServerOptions) {
           const picked = await pickFolderNative()
           if (!picked) return jsonResponse(req, { cancelled: true })
           const res = await scanner.addFolder(picked)
+          onLibraryChanged?.()
           return jsonResponse(req, { path: picked, ...res })
         } catch (err) {
           return jsonResponse(req, { error: err instanceof Error ? err.message : "Не удалось выбрать папку." }, 400)
@@ -168,6 +225,7 @@ export function startAgentServer(options: ServerOptions) {
               return jsonResponse(req, { error: "Укажите путь к папке." }, 400)
             }
             const res = await scanner.addFolder(body.path)
+            onLibraryChanged?.()
             return jsonResponse(req, res)
           } catch (err) {
             return jsonResponse(req, { error: err instanceof Error ? err.message : "Не удалось добавить папку." }, 400)
@@ -180,6 +238,7 @@ export function startAgentServer(options: ServerOptions) {
               return jsonResponse(req, { error: "Укажите путь к папке." }, 400)
             }
             const res = await scanner.removeFolder(body.path)
+            onLibraryChanged?.()
             return jsonResponse(req, res)
           } catch (err) {
             return jsonResponse(req, { error: err instanceof Error ? err.message : "Не удалось убрать папку." }, 400)
