@@ -31,11 +31,11 @@ function detectOs(): DesktopOs {
   return "linux"
 }
 
-const DOWNLOADS: Array<{ id: string; os: DesktopOs; label: string; asset: string }> = [
-  { id: "mac-arm64", os: "mac", label: "macOS (Apple Silicon)", asset: "hustle-local-agent-macos-arm64" },
-  { id: "mac-x64", os: "mac", label: "macOS (Intel)", asset: "hustle-local-agent-macos-x64" },
-  { id: "win-x64", os: "win", label: "Windows (.exe)", asset: "hustle-local-agent-windows-x64.exe" },
-  { id: "linux-x64", os: "linux", label: "Linux", asset: "hustle-local-agent-linux-x64" },
+const DOWNLOADS: Array<{ id: string; os: DesktopOs; label: string; asset: string; devAsset: string }> = [
+  { id: "mac-arm64", os: "mac", label: "macOS (Apple Silicon)", asset: "hustle-local-agent-macos-arm64.app.zip", devAsset: "hustle-local-agent-macos-arm64" },
+  { id: "mac-x64", os: "mac", label: "macOS (Intel)", asset: "hustle-local-agent-macos-x64.app.zip", devAsset: "hustle-local-agent-macos-x64" },
+  { id: "win-x64", os: "win", label: "Windows (.exe)", asset: "hustle-local-agent-windows-x64.exe", devAsset: "hustle-local-agent-windows-x64.exe" },
+  { id: "linux-x64", os: "linux", label: "Linux", asset: "hustle-local-agent-linux-x64", devAsset: "hustle-local-agent-linux-x64" },
 ]
 
 function LocalMarkButtons({ trackId, mark }: { trackId: string; mark?: Mark }) {
@@ -287,14 +287,14 @@ function LocalAgentDialog({ open, onClose, onLibraryChanged }: {
           ) : (
             <div className="space-y-3 rounded-xl border bg-muted/40 p-4 text-xs leading-relaxed text-muted-foreground">
               <div className="text-sm font-medium text-foreground">Скачайте и запустите приложение</div>
-              <p>Установка дополнительных программ не нужна — это один готовый файл. После запуска оно само откроет папку «Музыка» на вашем компьютере.</p>
+              <p>Работает тихо в трее (menu bar на macOS / трей на Windows) без открытого терминала и без установки дополнительных программ.</p>
               <div className="flex flex-wrap gap-2 pt-0.5">
                 {[...DOWNLOADS]
                   .sort((a, b) => Number(b.os === detectOs()) - Number(a.os === detectOs()))
                   .map((item) => (
                     <a
                       key={item.id}
-                      href={import.meta.env.DEV ? `/downloads/${item.asset}` : `${RELEASES_URL}/download/${item.asset}`}
+                      href={import.meta.env.DEV ? `/downloads/${item.devAsset}` : `${RELEASES_URL}/download/${item.asset}`}
                       target="_blank"
                       rel="noreferrer"
                       className={cn(

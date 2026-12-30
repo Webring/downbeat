@@ -6,6 +6,7 @@ import { parseFilenameMeta } from "../src/metadata"
 import { LibraryScanner } from "../src/scanner"
 import { startAgentServer } from "../src/server"
 import { AgentStore } from "../src/store"
+import { encodePowerShellUtf16 } from "../src/tray"
 
 // Минимальный валидный WAV-файл (0.25 сек тишины, 8 кГц моно 8-bit)
 function makeWav(seconds = 0.25, sampleRate = 8000): Uint8Array {
@@ -145,5 +146,18 @@ describe("local-agent HTTP API", () => {
     } finally {
       authServer.stop(true)
     }
+  })
+
+  test("GET / и /gui.js отдают встроенный интерфейс управления и кодирование трея корректно", async () => {
+    const html = await fetch(`${baseUrl}/`)
+    expect(html.status).toBe(200)
+    expect(await html.text()).toContain("Hustle Local Agent")
+
+    const js = await fetch(`${baseUrl}/gui.js`)
+    expect(js.status).toBe(200)
+    expect((await js.text()).length).toBeGreaterThan(1000)
+
+    const encoded = encodePowerShellUtf16("test")
+    expect(Buffer.from(encoded, "base64").toString("utf16le")).toBe("test")
   })
 })

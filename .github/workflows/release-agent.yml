@@ -1,7 +1,7 @@
 name: Build Local Agent
 
-# Сборка готовых однофайловых приложений (macOS arm64/x64, Windows .exe, Linux) на Bun.
-# Запускается вручную (workflow_dispatch) или при пуше тега вида agent-v1.0.0 — тогда создаёт GitHub Release.
+# Сборка готовых приложений в системный трей (macOS Menu Bar .app.zip, Windows .exe без консоли, Linux).
+# Запускается вручную (workflow_dispatch) или при пуше тега вида agent-v1.2.0 — создаёт GitHub Release.
 on:
   push:
     tags:
@@ -18,16 +18,16 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            target: bun-darwin-arm64
-            artifact: hustle-local-agent-macos-arm64
+            cmd: bun run --cwd local-agent build:mac-app-arm64
+            artifact: hustle-local-agent-macos-arm64.app.zip
           - os: macos-15-intel
-            target: bun-darwin-x64
-            artifact: hustle-local-agent-macos-x64
+            cmd: bun run --cwd local-agent build:mac-app-x64
+            artifact: hustle-local-agent-macos-x64.app.zip
           - os: windows-latest
-            target: bun-windows-x64
+            cmd: bun run --cwd local-agent build:win-x64
             artifact: hustle-local-agent-windows-x64.exe
           - os: ubuntu-latest
-            target: bun-linux-x64
+            cmd: bun run --cwd local-agent build:linux-x64
             artifact: hustle-local-agent-linux-x64
     runs-on: ${{ matrix.os }}
     steps:
@@ -40,7 +40,7 @@ jobs:
       - run: bun install
       - run: bun run --cwd local-agent test
       - run: bun run --cwd local-agent typecheck
-      - run: bun run --cwd local-agent build:gui && bun build --compile --target=${{ matrix.target }} local-agent/src/index.ts --outfile local-agent/dist/${{ matrix.artifact }}
+      - run: ${{ matrix.cmd }}
 
       - uses: actions/upload-artifact@v4
         with:
@@ -63,4 +63,4 @@ jobs:
         run: |
           gh release create "${GITHUB_REF_NAME}" artifacts/* \
             --title "Hustle Local Agent ${GITHUB_REF_NAME#agent-}" \
-            --notes "Готовые приложения для macOS (Apple Silicon / Intel), Windows и Linux. Установка Bun или Node.js не требуется — скачайте файл для вашей системы и запустите."
+            --notes "Готовые приложения для macOS (иконка в Menu Bar, .app.zip), Windows (иконка в трее без окна консоли, .exe) и Linux."

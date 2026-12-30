@@ -5,7 +5,7 @@ import { GUI_CLIENT_JS } from "./gui-bundle.generated"
 import { pickFolderNative } from "./picker"
 import type { HealthResponse, TrackOverride } from "./types"
 
-const VERSION = "1.1.0"
+const VERSION = "1.2.0"
 
 export type ServerOptions = {
   host: string

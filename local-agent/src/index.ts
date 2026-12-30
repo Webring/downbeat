@@ -1,7 +1,10 @@
 import { LibraryScanner } from "./scanner"
 import { startAgentServer } from "./server"
 import { AgentStore, defaultDataDir } from "./store"
-import { openBrowser } from "./picker"
+import { openBrowser, pickFolderNative } from "./picker"
+import { startWindowsTray } from "./tray"
+
+const WEB_PLAYER_URL = "https://webring.github.io/hustle-music/local"
 
 function parseArgs(argv: string[]) {
   const dirs: string[] = []
@@ -10,12 +13,16 @@ function parseArgs(argv: string[]) {
   let token = process.env.HUSTLE_TOKEN || undefined
   let dataDir = process.env.HUSTLE_DATA_DIR || defaultDataDir()
   let noOpen = process.env.HUSTLE_NO_OPEN === "1"
+  let forceOpen = false
+  let noTray = process.env.HUSTLE_NO_TRAY === "1"
   let help = false
 
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i]
     if (a === "-h" || a === "--help") help = true
     else if (a === "--no-open") noOpen = true
+    else if (a === "--open") forceOpen = true
+    else if (a === "--no-tray") noTray = true
     else if (a === "--dir" && argv[i + 1]) dirs.push(argv[++i])
     else if (a.startsWith("--dir=")) dirs.push(a.slice(6))
     else if (a === "--port" && argv[i + 1]) port = Number(argv[++i])
@@ -28,7 +35,7 @@ function parseArgs(argv: string[]) {
     else if (a.startsWith("--data-dir=")) dataDir = a.slice(11)
   }
 
-  return { dirs, port: Number.isFinite(port) && port > 0 ? port : 4123, host, token, dataDir, noOpen, help }
+  return { dirs, port: Number.isFinite(port) && port > 0 ? port : 4123, host, token, dataDir, noOpen, forceOpen, noTray, help }
 }
 
 const args = parseArgs(process.argv.slice(2))
@@ -45,7 +52,9 @@ if (args.help) {
   --host <адрес>     Хост (по умолчанию 127.0.0.1; 0.0.0.0 для доступа по локальной сети)
   --token <секрет>   Необязательный токен доступа
   --data-dir <путь>  Папка для кеша и настроек
-  --no-open          Не открывать окно управления в браузере при запуске
+  --open             Открыть окно управления в браузере при запуске
+  --no-open          Не открывать браузер при запуске
+  --no-tray          Не показывать иконку в системном трее
   -h, --help         Показать справку`)
   process.exit(0)
 }
@@ -56,17 +65,22 @@ const scanner = new LibraryScanner(store)
 console.log("Сканирование локальной музыки...")
 const tracks = await scanner.scan()
 
+let tray: ReturnType<typeof startWindowsTray> = null
 let server: ReturnType<typeof startAgentServer>
+
+const shutdown = () => {
+  tray?.stop()
+  try { server?.stop(true) } catch { /* ignore */ }
+  setTimeout(() => process.exit(0), 200)
+}
+
 try {
   server = startAgentServer({
     host: args.host,
     port: args.port,
     token: args.token,
     scanner,
-    onShutdown: () => {
-      server.stop(true)
-      process.exit(0)
-    },
+    onShutdown: shutdown,
   })
 } catch (err) {
   console.error(`Не удалось запустить сервер на ${args.host}:${args.port}. Возможно, приложение уже запущено или порт занят.`)
@@ -77,13 +91,31 @@ try {
 const guiHost = args.host === "0.0.0.0" ? "127.0.0.1" : args.host
 const guiUrl = `http://${guiHost}:${server.port}/${args.token ? `?token=${encodeURIComponent(args.token)}` : ""}`
 
+if (!args.noTray && process.platform === "win32") {
+  tray = startWindowsTray(tracks.length, (action) => {
+    if (action === "open-player") openBrowser(WEB_PLAYER_URL)
+    else if (action === "open-gui") openBrowser(guiUrl)
+    else if (action === "pick-folder") {
+      void pickFolderNative().then((dir) => (dir ? scanner.addFolder(dir) : undefined)).catch(() => {})
+    } else if (action === "rescan") {
+      void scanner.scan().catch(() => {})
+    } else if (action === "quit") {
+      shutdown()
+    }
+  })
+}
+
+process.on("SIGINT", shutdown)
+process.on("SIGTERM", shutdown)
+
 console.log("")
 console.log(`Hustle Local Agent работает: ${guiUrl}`)
 console.log(`Папки (${scanner.folders.length}): ${scanner.folders.length ? scanner.folders.join(", ") : "не выбраны — выберите в окне управления"}`)
 console.log(`Найдено треков: ${tracks.length}`)
 if (args.token) console.log("Авторизация по токену: включена")
-console.log("Не закрывайте это окно, пока пользуетесь локальным плеером.")
 
-if (!args.noOpen) {
+// Если запущен системный трей (Windows), живём тихо в трее и открываем браузер только при --open или если папок ещё нет.
+// Без трея — открываем окно управления в браузере (если не передан --no-open).
+if (!args.noOpen && (args.forceOpen || !tray || scanner.folders.length === 0)) {
   openBrowser(guiUrl)
 }
