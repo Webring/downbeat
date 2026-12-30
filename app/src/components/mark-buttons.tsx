@@ -1,18 +1,16 @@
 import { ExternalLink, ThumbsDown, ThumbsUp } from "lucide-react"
 import { cn } from "@/lib/utils"
-import { toggleMark, toggleMarkGroup, type Mark } from "@/lib/marks"
+import { toggleMark, type Mark } from "@/lib/marks"
 import { player } from "@/lib/player"
-import { ymTrackUrl } from "@/lib/ym-widget"
-import { spotifyTrackUrl } from "@/lib/track-data"
+import { trackExternalUrl, type TrackSourceKind } from "@/lib/track-data"
 import type { Track } from "@/lib/tracks"
 
 // Лайк / дизлайк в строке списка. Без оценки кнопки видны при наведении на строку
 // (у строки должен быть класс group) и всегда — на сенсорных экранах; поставленная оценка видна всегда.
-export function MarkButtons({ id, ids, mark, className }: { id: string; ids?: string[]; mark?: Mark; className?: string }) {
+export function MarkButtons({ id, mark, className }: { id: string; mark?: Mark; className?: string }) {
   const click = (e: React.MouseEvent, m: Mark) => {
     e.stopPropagation()
-    const next = ids && ids.length > 1 ? toggleMarkGroup(ids, m) : toggleMark(id, m)
-    if (next === "dislike") player.removeFromQueue(id)
+    if (toggleMark(id, m) === "dislike") player.removeFromQueue(id)
   }
   const btn = "flex size-7 items-center justify-center rounded-full transition hover:bg-background focus-visible:opacity-100"
   return (
@@ -37,12 +35,11 @@ export function MarkButtons({ id, ids, mark, className }: { id: string; ids?: st
   )
 }
 
-// Открыть трек на сайте Яндекс Музыки или Spotify
-export function OpenInYmButton({ track }: { track: Track }) {
-  if (track.source === "audio") return null
-  const href = track.source === "spotify" ? spotifyTrackUrl(track) : ymTrackUrl(track)
+// Открыть выбранный источник трека на сайте Яндекс Музыки или Spotify
+export function OpenInYmButton({ track, source }: { track: Track; source: TrackSourceKind }) {
+  const href = trackExternalUrl(track, source)
   if (!href) return null
-  const label = track.source === "spotify" ? "Открыть в Spotify" : "Открыть в Яндекс Музыке"
+  const label = source === "spotify" ? "Открыть в Spotify" : "Открыть в Яндекс Музыке"
   return (
     <a
       href={href}

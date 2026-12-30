@@ -4,7 +4,7 @@ import { useSyncExternalStore } from "react"
 // но остаётся в общем списке треков. Хранится в localStorage этого браузера.
 
 export type Mark = "like" | "dislike"
-type Marks = Record<string, Mark> // ключ — ID трека в Яндекс Музыке
+type Marks = Record<string, Mark> // ключ — ID песни
 
 const KEY = "hustle-player:ym-marks"
 const listeners = new Set<() => void>()
@@ -34,27 +34,6 @@ export function toggleMark(id: string, mark: Mark) {
   else next[id] = mark
   save(next)
   return next[id]
-}
-
-export function getGroupMark(allMarks: Marks, ids: string[]): Mark | undefined {
-  if (ids.some((id) => allMarks[id] === "dislike")) return "dislike"
-  if (ids.some((id) => allMarks[id] === "like")) return "like"
-  return undefined
-}
-
-export function toggleMarkGroup(ids: string[], mark: Mark) {
-  const unique = [...new Set(ids)]
-  if (!unique.length) return undefined
-  const current = getGroupMark(marks, unique)
-  const next = { ...marks }
-  if (current === mark) {
-    for (const id of unique) delete next[id]
-    save(next)
-    return undefined
-  }
-  for (const id of unique) next[id] = mark
-  save(next)
-  return mark
 }
 
 export const getMarks = () => marks

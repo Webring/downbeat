@@ -3,7 +3,6 @@ import { Music2, X } from "lucide-react"
 import { spotifyWidget } from "@/lib/spotify-widget"
 import { useSpotifyIssue } from "@/lib/spotify-status"
 import { usePlayer } from "@/lib/player"
-import { useTracks } from "@/lib/tracks"
 import { useSettings } from "@/lib/settings"
 import { usePage } from "@/lib/nav"
 import { cn } from "@/lib/utils"
@@ -42,7 +41,6 @@ export function SpotifyWidgetSlot({ className }: { className?: string }) {
 export function SpotifyWidgetDock() {
   const { ymView } = useSettings()
   const p = usePlayer()
-  const { byId } = useTracks()
   const issue = useSpotifyIssue()
   const currentSlot = useSlot()
   const page = usePage()
@@ -50,9 +48,7 @@ export function SpotifyWidgetDock() {
   const dockRef = useRef<HTMLElement>(null)
   const [peekFor, setPeekFor] = useState<string | null>(null)
 
-  const activeId = p.previewId ?? (p.status !== "idle" ? p.queue[p.qi] : null)
-  const curTrack = activeId ? byId.get(activeId) : undefined
-  const isSpotifyActive = curTrack?.source === "spotify"
+  const isSpotifyActive = p.activeSource === "spotify"
   const offPage = (page !== "streaming" && page !== "tracks") || !isSpotifyActive
   const concealed = ymView === "button" || ymView === "hidden"
   const peek = peekFor === ymView || issue === "stuck"

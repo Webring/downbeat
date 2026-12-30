@@ -6,23 +6,69 @@ export type AudioAuth =
 
 export type TrackSourceKind = "yandex" | "spotify" | "audio"
 
+export type YandexSource = {
+  trackId: string
+  albumId: string
+}
+
+export type SpotifySource = {
+  trackId: string
+  cover?: string | null
+}
+
+export type AudioSource = {
+  url: string
+  auth?: AudioAuth
+}
+
+export type TrackSources = {
+  yandex?: YandexSource
+  spotify?: SpotifySource
+  audio?: AudioSource
+}
+
 export type Track = {
   id: string
-  albumId: string
   artist: string
   title: string
   bpm: number
   durationMs: number | null
   cover: string | null
-  source?: TrackSourceKind
-  url?: string
-  auth?: AudioAuth
+  sources: TrackSources
   tags?: string[]
   custom?: boolean
 }
 
-export type Library = { version: 1; tracks: Track[]; tags: Record<string, string[]> }
+export type Library = {
+  version: 1
+  tracks: Track[]
+  tags: Record<string, string[]>
+  sources?: Record<string, TrackSources>
+}
+
 export type TrackSource = "all" | "yandex" | "spotify" | "audio" | "custom"
+
+export const SOURCE_KINDS: readonly TrackSourceKind[] = ["yandex", "spotify", "audio"]
+
+export function trackSourcesList(track: Pick<Track, "sources"> | undefined): TrackSourceKind[] {
+  if (!track) return []
+  return SOURCE_KINDS.filter((kind) => Boolean(track.sources[kind]))
+}
+
+export function pickTrackSource(
+  track: Pick<Track, "sources"> | undefined,
+  preferred: TrackSourceKind = "yandex",
+): TrackSourceKind | null {
+  if (!track) return null
+  if (track.sources[preferred]) return preferred
+  return trackSourcesList(track)[0] ?? null
+}
+
+export function matchesTrackSource(track: Pick<Track, "sources" | "custom">, filter: TrackSource): boolean {
+  if (filter === "all") return true
+  if (filter === "custom") return Boolean(track.custom)
+  return Boolean(track.sources[filter])
+}
 
 export function normalizeTags(value: string | string[]): string[] {
   const tags = typeof value === "string" ? value.split(/[,;\n]/) : value
@@ -86,157 +132,23 @@ export function parseSpotifyUrl(value: string): { id: string; trackId: string; a
   return { id: `spotify:${trackId}`, trackId, albumId: "", url: `https://open.spotify.com/track/${trackId}`, uri: `spotify:track:${trackId}` }
 }
 
-export function spotifyTrackId(track: Pick<Track, "id" | "source" | "url"> | undefined): string | null {
-  if (!track || track.source !== "spotify") return null
-  if (track.id.startsWith("spotify:")) {
-    const id = track.id.slice("spotify:".length)
-    if (SPOTIFY_TRACK_ID.test(id)) return id
-  }
-  if (track.url) {
-    try { return parseSpotifyUrl(track.url).trackId } catch { return null }
-  }
+export function ymSourceUrl(src: YandexSource): string {
+  return `https://music.yandex.ru/album/${src.albumId}/track/${src.trackId}`
+}
+
+export function spotifySourceUrl(src: SpotifySource): string {
+  return `https://open.spotify.com/track/${src.trackId}`
+}
+
+export function spotifySourceUri(src: SpotifySource): string {
+  return `spotify:track:${src.trackId}`
+}
+
+export function trackExternalUrl(track: Pick<Track, "sources"> | undefined, source: TrackSourceKind): string | null {
+  if (!track) return null
+  if (source === "yandex" && track.sources.yandex) return ymSourceUrl(track.sources.yandex)
+  if (source === "spotify" && track.sources.spotify) return spotifySourceUrl(track.sources.spotify)
   return null
-}
-
-export function spotifyTrackUri(track: Pick<Track, "id" | "source" | "url"> | undefined): string | null {
-  const id = spotifyTrackId(track)
-  return id ? `spotify:track:${id}` : null
-}
-
-export function spotifyTrackUrl(track: Pick<Track, "id" | "source" | "url"> | undefined): string | null {
-  const id = spotifyTrackId(track)
-  return id ? `https://open.spotify.com/track/${id}` : null
-}
-
-export function matchesTrackSource(track: Pick<Track, "source" | "custom">, source: TrackSource): boolean {
-  if (source === "all") return true
-  if (source === "custom") return Boolean(track.custom)
-  if (source === "audio") return track.source === "audio"
-  if (source === "spotify") return track.source === "spotify"
-  return !track.source || track.source === "yandex"
-}
-
-const VERSION_TAG_RE = /\b(remix|rmx|rework|bootleg|acoustic|unplugged|live|cover|mashup|slowed|sped up|speed up|nightcore|instrumental)\b/gi
-const TITLE_NOISE_RE = /\b(original|radio|extended|album|single|clean|explicit|version|edit|remaster(?:ed)?|official|audio|video)\b/gi
-
-function normText(s: string): string {
-  return s
-    .toLowerCase()
-    .replace(/ё/g, "е")
-    .replace(/[^\p{L}\p{N}\s]/gu, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-}
-
-// Ключ для обнаружения одинаковых треков из разных сервисов (например, ЯМ и Spotify).
-// Разные версии (remix, acoustic, live, cover) получают разные ключи и не схлопываются.
-export function trackDedupeKey(track: Pick<Track, "id" | "artist" | "title">): string {
-  const primaryArtist = normText(track.artist.split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bfeaturing\b|\bпри уч\.?\b)\s*/i)[0] ?? "")
-  const versions = [...new Set((track.title.match(VERSION_TAG_RE) ?? []).map((v) => v.toLowerCase()))].sort().join("+")
-  const coreTitle = normText(
-    track.title
-      .replace(/[([{].*?[)\]}]/g, " ")
-      .replace(/\s+[-–—]\s+.*$/, " ")
-      .replace(/\s+(?:feat|ft|featuring)\.?\s+.*$/i, " ")
-      .replace(TITLE_NOISE_RE, " "),
-  )
-  if (!primaryArtist || !coreTitle) return `id:${track.id}`
-  return `${primaryArtist}::${coreTitle}${versions ? `::${versions}` : ""}`
-}
-
-const SOURCE_ORDER: Record<TrackSourceKind, number> = { yandex: 0, spotify: 1, audio: 2 }
-
-export function trackSourceKind(track: Pick<Track, "source">): TrackSourceKind {
-  return track.source ?? "yandex"
-}
-
-export type SongGroup<T extends Track = Track> = {
-  key: string
-  primary: T
-  variants: T[]
-  sources: TrackSourceKind[]
-  tags: string[]
-  bpm: number
-  artist: string
-  title: string
-}
-
-// Объединяет одинаковые песни из разных стримингов в одну запись с несколькими источниками.
-// Треки из одного и того же сервиса или с сильно разным BPM (например, оригинал и быстрый ремикс) не склеиваются.
-export function groupTracksBySong<T extends Track>(
-  tracks: T[],
-  preferred: TrackSourceKind = "yandex",
-): SongGroup<T>[] {
-  const buckets = new Map<string, Array<{ variants: T[]; sources: Set<TrackSourceKind>; bpm: number }>>()
-  const ordered: Array<{ key: string; variants: T[]; sources: Set<TrackSourceKind>; bpm: number }> = []
-
-  for (const t of tracks) {
-    const baseKey = trackDedupeKey(t)
-    const src = trackSourceKind(t)
-    let list = buckets.get(baseKey)
-    if (!list) {
-      list = []
-      buckets.set(baseKey, list)
-    }
-    const match = list.find((g) => !g.sources.has(src) && Math.abs(g.bpm - t.bpm) <= 5)
-    if (match) {
-      match.variants.push(t)
-      match.sources.add(src)
-    } else {
-      const entry = { key: list.length ? `${baseKey}#${list.length}` : baseKey, variants: [t], sources: new Set<TrackSourceKind>([src]), bpm: t.bpm }
-      list.push(entry)
-      ordered.push(entry)
-    }
-  }
-
-  return ordered.map((entry) => {
-    const variants = [...entry.variants].sort(
-      (a, b) => SOURCE_ORDER[trackSourceKind(a)] - SOURCE_ORDER[trackSourceKind(b)] || Number(Boolean(b.custom)) - Number(Boolean(a.custom)),
-    )
-    const primary = variants.find((v) => trackSourceKind(v) === preferred) ?? variants[0]
-    const tags = normalizeTags(variants.flatMap((v) => v.tags ?? []))
-    return {
-      key: entry.key,
-      primary,
-      variants,
-      sources: variants.map(trackSourceKind),
-      tags,
-      bpm: primary.bpm,
-      artist: primary.artist || variants.find((v) => v.artist)?.artist || "",
-      title: primary.title,
-    }
-  })
-}
-
-export function buildAlternativesMap<T extends Track>(tracks: T[]): Map<string, T[]> {
-  const map = new Map<string, T[]>()
-  for (const group of groupTracksBySong(tracks)) {
-    for (const v of group.variants) map.set(v.id, group.variants)
-  }
-  return map
-}
-
-export function deduplicateTracks<T extends Pick<Track, "id" | "artist" | "title" | "source" | "custom"> & { bpm?: number }>(
-  tracks: T[],
-  preferred: TrackSourceKind = "yandex",
-): T[] {
-  const rank = (t: T): number => {
-    const src: TrackSourceKind = t.source ?? "yandex"
-    if (src === preferred) return 0
-    if (src === "yandex") return 1
-    if (src === "spotify") return 2
-    return 3
-  }
-  const bestByKey = new Map<string, T>()
-  for (const t of tracks) {
-    const key = trackDedupeKey(t)
-    const prev = bestByKey.get(key)
-    if (!prev || rank(t) < rank(prev) || (rank(t) === rank(prev) && Boolean(t.custom) && !prev.custom)) {
-      bestByKey.set(key, t)
-    }
-  }
-  const chosen = new Set(bestByKey.values())
-  return tracks.filter((t) => chosen.has(t))
 }
 
 export function validateBpm(value: unknown): number {
@@ -259,14 +171,61 @@ export function validateAuth(value: unknown): AudioAuth {
   throw new Error("Проверьте тип авторизации и название заголовка API key.")
 }
 
-function sanitizeCover(cover: unknown): string | null {
+export function sanitizeCover(cover: unknown): string | null {
   if (typeof cover !== "string") return null
   if (/^[\w./%-]+$/.test(cover)) return cover
   if (/^https:\/\/[a-z0-9.-]*(?:spotifycdn\.com|scdn\.co)\/[\w./%-]+$/i.test(cover)) return cover
   return null
 }
 
+export function validateTrackSources(value: unknown): TrackSources {
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    throw new Error("Укажите хотя бы один источник трека.")
+  }
+  const raw = value as Record<string, unknown>
+  const sources: TrackSources = {}
+
+  if (raw.yandex !== undefined && raw.yandex !== null) {
+    if (typeof raw.yandex !== "object") throw new Error("Некорректный источник Яндекс Музыки.")
+    const y = raw.yandex as Record<string, unknown>
+    const parsed = parseYandexUrl(
+      typeof y.url === "string" ? y.url : `https://music.yandex.ru/album/${y.albumId}/track/${y.trackId}`,
+    )
+    sources.yandex = { trackId: parsed.id, albumId: parsed.albumId }
+  }
+
+  if (raw.spotify !== undefined && raw.spotify !== null) {
+    if (typeof raw.spotify !== "object") throw new Error("Некорректный источник Spotify.")
+    const s = raw.spotify as Record<string, unknown>
+    const input = typeof s.url === "string"
+      ? s.url
+      : typeof s.trackId === "string"
+        ? `spotify:track:${s.trackId}`
+        : ""
+    const parsed = parseSpotifyUrl(input)
+    const cover = sanitizeCover(s.cover)
+    sources.spotify = cover ? { trackId: parsed.trackId, cover } : { trackId: parsed.trackId }
+  }
+
+  if (raw.audio !== undefined && raw.audio !== null) {
+    if (typeof raw.audio !== "object") throw new Error("Некорректная прямая аудиоссылка.")
+    const a = raw.audio as Record<string, unknown>
+    sources.audio = {
+      url: parseTrackUrl(String(a.url ?? "")).href,
+      auth: validateAuth(a.auth),
+    }
+  }
+
+  if (!sources.yandex && !sources.spotify && !sources.audio) {
+    throw new Error("Укажите хотя бы один источник трека (Яндекс Музыка, Spotify или прямая ссылка).")
+  }
+  return sources
+}
+
+const VALID_TRACK_ID = /^(?:\d+|spotify:[A-Za-z0-9]{22}|audio:[a-zA-Z0-9-]+|track:[a-zA-Z0-9-]+)$/
+
 // Собираем только известные поля: пароли и токены из чужого JSON не попадают в библиотеку.
+// Поддерживает и новый формат (sources: { yandex?, spotify?, audio? }), и старый плоский формат для обратной совместимости.
 export function validateCustomTrack(value: unknown): Track {
   if (!value || typeof value !== "object") throw new Error("В JSON найдена некорректная запись трека.")
   const t = value as Record<string, unknown>
@@ -274,29 +233,57 @@ export function validateCustomTrack(value: unknown): Track {
   if (t.tags !== undefined && (!Array.isArray(t.tags) || !t.tags.every((tag) => typeof tag === "string"))) {
     throw new Error("Теги трека должны быть массивом строк.")
   }
-  const source: TrackSourceKind = t.source === "audio" ? "audio" : t.source === "spotify" ? "spotify" : "yandex"
-  if (t.source !== undefined && t.source !== "audio" && t.source !== "yandex" && t.source !== "spotify") {
-    throw new Error("Неизвестный источник трека.")
-  }
-  let link: { id: string; albumId: string; url: string }
-  if (source === "yandex") {
-    link = parseYandexUrl(typeof t.url === "string" ? t.url : `https://music.yandex.ru/album/${t.albumId}/track/${t.id}`)
-  } else if (source === "spotify") {
-    const parsed = parseSpotifyUrl(typeof t.url === "string" ? t.url : String(t.id ?? ""))
-    link = { id: parsed.id, albumId: "", url: parsed.url }
+
+  let sources: TrackSources
+  let id: string
+
+  if (t.sources && typeof t.sources === "object") {
+    sources = validateTrackSources(t.sources)
+    const rawId = typeof t.id === "string" ? t.id.trim() : ""
+    if (rawId && VALID_TRACK_ID.test(rawId)) {
+      id = rawId
+    } else if (sources.yandex) {
+      id = sources.yandex.trackId
+    } else if (sources.spotify) {
+      id = `spotify:${sources.spotify.trackId}`
+    } else {
+      throw new Error("Некорректный ID трека.")
+    }
   } else {
-    link = { url: parseTrackUrl(String(t.url ?? "")).href, albumId: "", id: String(t.id ?? "") }
-    if (!/^audio:[a-zA-Z0-9-]+$/.test(link.id)) throw new Error("Некорректный ID аудиотрека.")
+    // Обратная совместимость со старыми JSON-экспортами
+    const legacySource: TrackSourceKind = t.source === "audio" ? "audio" : t.source === "spotify" ? "spotify" : "yandex"
+    if (t.source !== undefined && t.source !== "audio" && t.source !== "yandex" && t.source !== "spotify") {
+      throw new Error("Неизвестный источник трека.")
+    }
+    if (legacySource === "yandex") {
+      const link = parseYandexUrl(typeof t.url === "string" ? t.url : `https://music.yandex.ru/album/${t.albumId}/track/${t.id}`)
+      id = link.id
+      sources = { yandex: { trackId: link.id, albumId: link.albumId } }
+    } else if (legacySource === "spotify") {
+      const parsed = parseSpotifyUrl(typeof t.url === "string" ? t.url : String(t.id ?? ""))
+      id = parsed.id
+      const cover = sanitizeCover(t.cover)
+      sources = { spotify: cover ? { trackId: parsed.trackId, cover } : { trackId: parsed.trackId } }
+    } else {
+      id = String(t.id ?? "")
+      if (!/^audio:[a-zA-Z0-9-]+$/.test(id)) throw new Error("Некорректный ID аудиотрека.")
+      sources = { audio: { url: parseTrackUrl(String(t.url ?? "")).href, auth: validateAuth(t.auth) } }
+    }
   }
+
   const title = typeof t.title === "string" ? t.title.trim() : ""
   if (!title) throw new Error("Укажите название трека.")
+
   return {
-    ...link, source, custom: true, title,
+    id,
     artist: typeof t.artist === "string" ? t.artist.trim() : "",
-    bpm, tags: normalizeTags((t.tags ?? []) as string[]),
+    title,
+    bpm,
     durationMs: typeof t.durationMs === "number" && Number.isFinite(t.durationMs) && t.durationMs > 0 ? t.durationMs : null,
-    cover: sanitizeCover(t.cover),
-    ...(source === "audio" ? { auth: validateAuth(t.auth) } : {}),
+    cover: sanitizeCover(t.cover) ?? sources.spotify?.cover ?? null,
+    sources,
+    tags: normalizeTags((t.tags ?? []) as string[]),
+    custom: true,
   }
 }
 
@@ -312,17 +299,39 @@ export function parseLibrary(text: string): Library {
   if (new Set(tracks.map((t) => t.id)).size !== tracks.length) throw new Error("В JSON повторяются ID треков.")
   const tags: Record<string, string[]> = Object.create(null)
   for (const [id, list] of Object.entries(d.tags)) {
-    if (!/^(?:\d+|spotify:[A-Za-z0-9]{22})$/.test(id) || !Array.isArray(list) || !list.every((tag) => typeof tag === "string")) throw new Error("Некорректный список тегов в JSON.")
+    if (!VALID_TRACK_ID.test(id) || !Array.isArray(list) || !list.every((tag) => typeof tag === "string")) {
+      throw new Error("Некорректный список тегов в JSON.")
+    }
     tags[id] = normalizeTags(list)
   }
-  return { version: 1, tracks, tags }
+  const sources: Record<string, TrackSources> = Object.create(null)
+  if (d.sources !== undefined) {
+    if (!d.sources || typeof d.sources !== "object" || Array.isArray(d.sources)) {
+      throw new Error("Некорректная карта источников в JSON.")
+    }
+    for (const [id, src] of Object.entries(d.sources as Record<string, unknown>)) {
+      if (!VALID_TRACK_ID.test(id)) throw new Error("Некорректный ID в карте источников.")
+      sources[id] = validateTrackSources(src)
+    }
+  }
+  return Object.keys(sources).length ? { version: 1, tracks, tags, sources } : { version: 1, tracks, tags }
 }
 
-export const serializeLibrary = (library: Library) => JSON.stringify({
-  version: 1,
-  tracks: library.tracks.map(validateCustomTrack),
-  tags: library.tags,
-})
+export const serializeLibrary = (library: Library) => {
+  const payload: Library = {
+    version: 1,
+    tracks: library.tracks.map(validateCustomTrack),
+    tags: library.tags,
+  }
+  if (library.sources && Object.keys(library.sources).length) {
+    const cleanSources: Record<string, TrackSources> = {}
+    for (const [id, src] of Object.entries(library.sources)) {
+      cleanSources[id] = validateTrackSources(src)
+    }
+    payload.sources = cleanSources
+  }
+  return JSON.stringify(payload)
+}
 
 export function fadeGain(time: number, duration: number, fadeSec: number): number {
   if (!Number.isFinite(duration) || duration <= 0 || fadeSec <= 0) return 1

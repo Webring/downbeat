@@ -121,19 +121,19 @@ export function SourceBadge({ source, className }: { source?: TrackSourceKind; c
 }
 
 // Переключатель источников для одной и той же песни (например, ЯМ и Spotify в одной строке)
-export function SourceSwitcher<T extends { id: string; source?: TrackSourceKind }>({
-  variants,
-  activeId,
+export function SourceSwitcher({
+  sources,
+  activeSource,
   onSelect,
   className,
 }: {
-  variants: T[]
-  activeId?: string
-  onSelect: (variant: T) => void
+  sources: TrackSourceKind[]
+  activeSource?: TrackSourceKind | null
+  onSelect: (source: TrackSourceKind) => void
   className?: string
 }) {
-  if (variants.length <= 1) {
-    return variants[0] ? <SourceBadge source={variants[0].source} className={className} /> : null
+  if (sources.length <= 1) {
+    return sources[0] ? <SourceBadge source={sources[0]} className={className} /> : null
   }
   return (
     <div
@@ -141,19 +141,18 @@ export function SourceSwitcher<T extends { id: string; source?: TrackSourceKind 
       onClick={(e) => e.stopPropagation()}
       onDoubleClick={(e) => e.stopPropagation()}
     >
-      {variants.map((variant) => {
-        const kind: TrackSourceKind = variant.source ?? "yandex"
+      {sources.map((kind) => {
         const cfg = SOURCE_STYLES[kind]
-        const isActive = variant.id === activeId
+        const isActive = kind === activeSource
         return (
           <button
-            key={variant.id}
+            key={kind}
             type="button"
             aria-pressed={isActive}
             title={isActive ? `Выбран источник: ${cfg.full}` : `Включить через ${cfg.full}`}
             onClick={(e) => {
               e.stopPropagation()
-              onSelect(variant)
+              onSelect(kind)
             }}
             className={cn(
               "inline-flex cursor-pointer items-center rounded-md border px-1.5 py-px text-[10px] font-medium leading-tight transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",

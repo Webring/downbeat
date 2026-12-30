@@ -12,13 +12,13 @@ import {
   SectionTitle, SourceBadge, SourceSwitcher, TagFilterSection,
 } from "@/components/player-shell"
 import { selectClass } from "@/components/track-dialog"
-import { getGroupMark, useMarks } from "@/lib/marks"
+import { useMarks } from "@/lib/marks"
 import { cn } from "@/lib/utils"
 import { buildQueue, player, usePlayer } from "@/lib/player"
 import { intervalsToQuery, setSettings, useSettings, type Interval } from "@/lib/settings"
 import { onNavClick, pageHref, replaceQuery } from "@/lib/nav"
 import { coverUrl, useTracks } from "@/lib/tracks"
-import { normalizeTags, type Track, type TrackSource } from "@/lib/track-data"
+import { normalizeTags, trackSourcesList, type Track, type TrackSource } from "@/lib/track-data"
 
 const signature = (
   intervals: Interval[],
@@ -27,14 +27,14 @@ const signature = (
   preferSource: "yandex" | "spotify",
   tags: string[],
   tracks: Track[],
-) => JSON.stringify([intervals, shuffle, source, preferSource, tags, tracks.map((t) => [t.id, t.bpm, t.tags, t.custom, t.source])])
+) => JSON.stringify([intervals, shuffle, source, preferSource, tags, tracks.map((t) => [t.id, t.bpm, t.tags, t.custom, trackSourcesList(t)])])
 
 let lastBuilt: string | null = null // переживает переключение страниц
 
 export function PlayerPage() {
   const s = useSettings()
   const p = usePlayer()
-  const { tracks, byId, alternativesById, status } = useTracks()
+  const { tracks, byId, status } = useTracks()
   const [built, setBuilt] = useState(lastBuilt)
   const [servicesOpen, setServicesOpen] = useState(false)
   const [q, setQ] = useState("")
@@ -56,12 +56,7 @@ export function PlayerPage() {
   }, [tracks, s.intervals])
 
   const build = (syncUrl = true) => {
-    player.setQueue(
-      buildQueue(tracks, s.intervals, s.shuffle, s.trackSource, s.tags, {
-        dedupe: true,
-        preferred: s.preferSource,
-      }),
-    )
+    player.setQueue(buildQueue(tracks, s.intervals, s.shuffle, s.trackSource, s.tags, s.preferSource))
     lastBuilt = currentSignature
     setBuilt(lastBuilt)
     if (syncUrl) replaceQuery({ bpm: intervalsToQuery(s.intervals) })
@@ -72,11 +67,13 @@ export function PlayerPage() {
   }, [status]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const dirty = built != null && built !== currentSignature
-  const active = p.status !== "idle" && p.previewId == null
-  const cur = active ? byId.get(p.queue[p.qi]) : p.previewId != null ? byId.get(p.previewId) : byId.get(p.queue[p.qi])
-  const curVariants = cur ? (alternativesById.get(cur.id) ?? [cur]) : []
-  const direct = cur?.source === "audio"
-  const spotify = cur?.source === "spotify"
+  const active = p.status !== "idle" && p.preview == null
+  const curItem = active ? p.queue[p.qi] : p.preview ?? p.queue[p.qi]
+  const cur = curItem ? byId.get(curItem.id) : undefined
+  const curSources = trackSourcesList(cur)
+  const curSource = p.activeSource ?? curItem?.source ?? curSources[0] ?? null
+  const direct = curSource === "audio"
+  const spotify = curSource === "spotify"
   const seekable = direct || spotify
   const remaining = s.timed && active ? Math.max(0, s.timedSec - p.elapsed) : null
 
@@ -92,37 +89,33 @@ export function PlayerPage() {
   const removeInterval = (i: number) => setSettings((st) => ({ intervals: st.intervals.filter((_, j) => j !== i) }))
 
   const queueBpm = useMemo(() => {
-    const b = p.queue.map((id) => byId.get(id)?.bpm).filter((x): x is number => x != null)
+    const b = p.queue.map((item) => byId.get(item.id)?.bpm).filter((x): x is number => x != null)
     return b.length ? `${Math.min(...b)}–${Math.max(...b)} bpm` : ""
   }, [p.queue, byId])
 
   const query = useDeferredValue(q.trim().toLowerCase())
   const visible = useMemo(() => {
-    const all = p.queue.map((id, i) => ({ id, i }))
+    const all = p.queue.map((item, i) => ({ item, i }))
     if (!query) return all
-    return all.filter(({ id }) => {
-      const t = byId.get(id)
-      if (!t) return false
-      const alts = alternativesById.get(id) ?? [t]
-      const tags = alts.flatMap((v) => v.tags ?? []).join(" ")
-      return `${t.artist} ${t.title} ${t.bpm} ${tags}`.toLowerCase().includes(query)
+    return all.filter(({ item }) => {
+      const t = byId.get(item.id)
+      return t && `${t.artist} ${t.title} ${t.bpm} ${t.tags?.join(" ") ?? ""}`.toLowerCase().includes(query)
     })
-  }, [p.queue, byId, alternativesById, query])
+  }, [p.queue, byId, query])
 
   const showSourceBadge = s.trackSource === "all" || s.trackSource === "custom"
 
   const queueJsx = useMemo(
     () =>
-      visible.slice(0, 600).map(({ id, i }) => {
-        const t = byId.get(id)
+      visible.slice(0, 600).map(({ item, i }) => {
+        const t = byId.get(item.id)
         if (!t) return null
         const isCur = active && i === p.qi
-        const variants = alternativesById.get(id) ?? [t]
-        const ids = variants.map((v) => v.id)
-        const groupTags = normalizeTags(variants.flatMap((v) => v.tags ?? []))
+        const sources = trackSourcesList(t)
+        const activeSrc = t.sources[item.source] ? item.source : (sources[0] ?? "yandex")
         return (
           <div
-            key={`${i}:${id}`}
+            key={`${i}:${item.id}`}
             role="button"
             tabIndex={0}
             data-current={isCur || undefined}
@@ -140,48 +133,48 @@ export function PlayerPage() {
               <span className={cn("block truncate", isCur ? "font-medium text-foreground" : "text-foreground/90")}>{t.title}</span>
               <span className="mt-0.5 flex items-center gap-1.5 text-xs text-muted-foreground">
                 <span className="truncate">{t.artist || "Без исполнителя"}</span>
-                {groupTags.slice(0, 2).map((tag) => (
+                {t.tags?.slice(0, 2).map((tag) => (
                   <span key={tag} className="shrink-0 rounded bg-muted px-1.5 py-px text-[10px]">{tag}</span>
                 ))}
               </span>
             </span>
-            {variants.length > 1 ? (
+            {sources.length > 1 ? (
               <SourceSwitcher
-                variants={variants}
-                activeId={t.id}
-                onSelect={(variant) => player.switchVariant(i, variant.id)}
+                sources={sources}
+                activeSource={activeSrc}
+                onSelect={(src) => player.switchSource(i, src)}
               />
             ) : (
-              showSourceBadge && <SourceBadge source={t.source} />
+              showSourceBadge && <SourceBadge source={activeSrc} />
             )}
             {isCur && <span className="size-1.5 shrink-0 rounded-full bg-primary" />}
-            <OpenInYmButton track={t} />
-            <MarkButtons id={id} ids={ids} mark={getGroupMark(marks, ids)} />
+            <OpenInYmButton track={t} source={activeSrc} />
+            <MarkButtons id={t.id} mark={marks[t.id]} />
           </div>
         )
       }),
-    [visible, p.qi, active, byId, alternativesById, marks, showSourceBadge],
+    [visible, p.qi, active, byId, marks, showSourceBadge],
   )
 
   const sidebar = (
     <>
       <NowPlayingCard
-        eyebrow={p.previewId != null ? "Прослушивание" : "Стриминги"}
+        eyebrow={p.preview != null ? "Прослушивание" : "Стриминги"}
         badge={
-          cur ? (
-            curVariants.length > 1 ? (
+          cur && curSource ? (
+            curSources.length > 1 ? (
               <SourceSwitcher
-                variants={curVariants}
-                activeId={cur.id}
-                onSelect={(variant) => player.switchCurrentVariant(variant.id)}
+                sources={curSources}
+                activeSource={curSource}
+                onSelect={(src) => player.switchCurrentSource(src)}
               />
             ) : (
-              <SourceBadge source={cur.source} />
+              <SourceBadge source={curSource} />
             )
           ) : undefined
         }
         remainingSec={remaining}
-        cover={coverUrl(cur, 100)}
+        cover={coverUrl(cur, 100, curSource)}
         title={cur?.title}
         artist={cur?.artist}
         bpmText={cur ? `${cur.bpm} bpm` : undefined}
@@ -206,7 +199,7 @@ export function PlayerPage() {
         repeat={s.repeat}
         onToggleRepeat={() => setSettings({ repeat: !s.repeat })}
         paused={p.paused}
-        disabled={!p.queue.length && p.previewId == null}
+        disabled={!p.queue.length && p.preview == null}
         onPrev={() => player.prev()}
         onTogglePlay={() => player.togglePlay()}
         onNext={() => player.next()}
@@ -259,7 +252,7 @@ export function PlayerPage() {
             </select>
             {(s.trackSource === "all" || s.trackSource === "custom") && (
               <div className="mt-3 flex items-center justify-between gap-4 border-t pt-3">
-                <span className="text-xs text-muted-foreground">По умолчанию при совпадении</span>
+                <span className="text-xs text-muted-foreground">При нескольких источниках</span>
                 <select
                   aria-label="Предпочтительный сервис"
                   className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring"
