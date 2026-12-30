@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var tokenItem: NSMenuItem!
     private var coreProcess: Process?
     private let port = ProcessInfo.processInfo.environment["PORT"] ?? "4123"
-    private let playerUrl = "https://webring.github.io/hustle-music/local"
+    private let playerUrl = "https://webring.github.io/downbeat/local"
     private var baseUrl: String { "http://127.0.0.1:\(port)" }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

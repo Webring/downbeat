@@ -20,7 +20,7 @@ import { normalizeTags } from "@/lib/track-data"
 import { toggleMark, useMarks, type Mark } from "@/lib/marks"
 
 const DEFAULT_AGENT_URL = "http://127.0.0.1:4123"
-const RELEASES_URL = "https://github.com/Webring/hustle-music/releases/latest"
+const RELEASES_URL = "https://github.com/Webring/downbeat/releases/latest"
 
 type DesktopOs = "mac" | "win" | "linux"
 

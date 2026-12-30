@@ -1,5 +1,5 @@
 {
-  "name": "hustle-music",
+  "name": "downbeat",
   "private": true,
   "workspaces": [
     "packages/*",

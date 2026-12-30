@@ -59,7 +59,7 @@ export function renderGuiHtml(host: string, port: number): string {
       <div class="muted">http://${host}:${port} · <span id="stats">Загрузка…</span></div>
     </div>
     <div class="row">
-      <a class="btn primary" href="https://webring.github.io/hustle-music/local" target="_blank" rel="noreferrer">Открыть Downbeat Player</a>
+      <a class="btn primary" href="https://webring.github.io/downbeat/local" target="_blank" rel="noreferrer">Открыть Downbeat Player</a>
       <button class="btn" id="rescan">Пересканировать</button>
       <button class="btn danger" id="shutdown">Остановить</button>
     </div>

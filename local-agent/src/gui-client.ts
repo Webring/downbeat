@@ -4,7 +4,7 @@ import type { LocalTrack } from "@hustle/shared/local"
 // Клиентский скрипт встроенного GUI локального агента.
 // Переиспользует общий алгоритм анализа BPM из @hustle/shared/rhythm.
 
-const WEB_APP = "https://webring.github.io/hustle-music"
+const WEB_APP = "https://webring.github.io/downbeat"
 
 type TokenInfo = {
   enabled: boolean

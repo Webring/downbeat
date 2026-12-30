@@ -4,7 +4,7 @@ import { AgentStore, defaultDataDir } from "./store"
 import { openBrowser, pickFolderNative } from "./picker"
 import { startWindowsTray } from "./tray"
 
-const WEB_PLAYER_URL = "https://webring.github.io/hustle-music/local"
+const WEB_PLAYER_URL = "https://webring.github.io/downbeat/local"
 
 function parseArgs(argv: string[]) {
   const dirs: string[] = []

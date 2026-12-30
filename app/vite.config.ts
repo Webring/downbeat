@@ -21,7 +21,7 @@ const SPA_ROUTES = ["local", "streaming", "tracks", "repeater", "trainer"]
 
 // Для GitHub Pages и обычного статического хостинга: кладём копию index.html в каждый
 // маршрут (/repeater/index.html, /local/index.html, …) и в 404.html, чтобы прямые
-// ссылки вида /hustle-music/repeater открывались с HTTP 200 без #hash.
+// ссылки вида /downbeat/repeater открывались с HTTP 200 без #hash.
 function spaRoutesPlugin(): Plugin {
   return {
     name: "spa-routes",
@@ -48,7 +48,7 @@ function localDownloadsDevPlugin(): Plugin {
     configureServer(server) {
       server.middlewares.use("/downloads", (req, res, next) => {
         const name = path.basename((req.url || "").split("?")[0])
-        if (!/^hustle-local-agent-[a-z0-9-]+(?:\.exe)?$/.test(name)) return next()
+        if (!/^(?:downbeat-deck|hustle-local-agent)-[a-z0-9-]+(?:\.app\.zip|\.exe)?$/.test(name)) return next()
         const filePath = path.join(distDir, name)
         if (!fs.existsSync(filePath)) return next()
         const stat = fs.statSync(filePath)
